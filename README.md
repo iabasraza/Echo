@@ -33,7 +33,7 @@ remains pending.
 | Conversation continuity | Implemented; model behavior mocked | Persistent sessions/turns, topic-aware short follow-ups, question cooldown, explicit live memory and retraction |
 | Style profiles | Implemented; generation mocked | Speaker-scoped statistics, reviewed settings, prompt integration, turn snapshots, local diagnostics |
 | Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
-| Quality and deployment readiness | In progress | Private request metadata, error references, GitHub Actions checks; authentication and backup/deletion tooling pending |
+| Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
 The latest verified suites have **173 backend tests and 21 frontend tests passing**.
 The frontend suite covers explicit saves, source display, retraction, provider
@@ -220,6 +220,29 @@ changed by adding a workflow.
 
 See [backend/README.md](backend/README.md#request-logging-and-ci--api-090) for
 log fields, privacy limits, and how to reproduce a failed CI check locally.
+
+## Access control, backups, and data deletion
+
+- **Bearer-token access control (`ECHO_API_TOKEN`):** leave blank for local-only
+  development. Before exposing Echo beyond localhost, set a strong random value
+  in `backend/.env` or the process environment. Every route except `GET /health`
+  (including `/docs` and `/openapi.json`) then requires
+  `Authorization: Bearer <token>`, verified with constant-time comparison and
+  never logged.
+- **SQLite backups:** from `backend/`, create a consistent owner-only (`0600`)
+  backup while the app is running:
+
+  ```sh
+  python scripts/manage_data.py backup --dest data/profiles/echo-backup.db
+  ```
+
+- **Profile data deletion:** permanently remove one profile, its transcripts,
+  derived artifacts, chat sessions, live memories, style settings, and semantic
+  index collection via API (`DELETE /profiles/{profile_id}`) or CLI:
+
+  ```sh
+  python scripts/manage_data.py delete-profile --profile-id <id>
+  ```
 
 ## Try the current workflow
 

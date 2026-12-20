@@ -11,6 +11,7 @@ from app.database import Database
 from app.llm import LLMProvider, LLMSettings, OpenAIProvider
 from app.observability import RequestLoggingMiddleware, configure_request_logging
 from app.retrieval import EmbeddingProvider, RetrievalService
+from app.security import ApiTokenMiddleware, load_api_token
 from app.sessions import router as session_router
 from app.style import router as style_router
 
@@ -20,8 +21,11 @@ DEFAULT_DATABASE = Path(__file__).resolve().parents[1] / "data/profiles/echo.db"
 
 def create_app(
     database_path: Path = DEFAULT_DATABASE, *, embedder: EmbeddingProvider | None = None,
-    llm_provider: LLMProvider | None = None,
+    llm_provider: LLMProvider | None = None, api_token: str | None = None,
 ) -> FastAPI:
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    resolved_token = load_api_token(env_path) if api_token is None else api_token.strip()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         configure_request_logging()
@@ -29,14 +33,15 @@ def create_app(
         database.initialize()
         application.state.database = database
         application.state.retrieval = RetrievalService(database, embedder)
-        provider = llm_provider or OpenAIProvider(LLMSettings.load(Path(__file__).resolve().parents[1] / ".env"))
+        provider = llm_provider or OpenAIProvider(LLMSettings.load(env_path))
         application.state.chat = ChatService(application.state.retrieval, provider)
         try:
             yield
         finally:
             database.engine.dispose()
 
-    application = FastAPI(title="Echo API", version="0.9.0", lifespan=lifespan)
+    application = FastAPI(title="Echo API", version="0.10.0", lifespan=lifespan)
+    application.add_middleware(ApiTokenMiddleware, api_token=resolved_token)
     application.add_middleware(RequestLoggingMiddleware)
     application.include_router(router)
     application.include_router(artifact_router)

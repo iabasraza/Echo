@@ -401,8 +401,8 @@ was blocked by browser URL security policy. Next is Milestone 10.
 - [x] Validate uploads and file sizes
 - [x] Ensure secrets and private data are excluded from Git
 - [x] Document installation and configuration
-- [ ] Add authentication and access controls before remote deployment
-- [ ] Document backups and data deletion
+- [x] Add authentication and access controls before remote deployment
+- [x] Document backups and data deletion
 
 - [x] Run backend/frontend checks in GitHub Actions
 
@@ -470,5 +470,15 @@ safe unexpected-error responses, and redacted server/retrieval error output.
 The web client displays request references on errors. Main pushes and pull
 requests run independent backend/frontend jobs with pinned actions and no hosted
 model credentials. Local verification: 173 backend tests, 21 frontend tests,
-`pip check`, and production build. Authentication, backup/deletion tooling, and
-remote deployment configuration remain unfinished Milestone 10 work.
+`pip check`, and production build.
+
+### Deployment readiness follow-up: auth, backups, and deletion
+
+API 0.10.0 completes Milestone 10:
+- Optional bearer-token protection via `ECHO_API_TOKEN` (constant-time check in
+  `backend/app/security.py`). `/health` stays public; all other endpoints
+  (including `/docs`) return `401` with `WWW-Authenticate: Bearer` when a token
+  is configured. Leave `ECHO_API_TOKEN` blank for local-only development.
+- Consistent SQLite online backup (`0600` file mode) and full profile data
+  deletion via `backend/app/maintenance.py`, `DELETE /profiles/{profile_id}`,
+  and `backend/scripts/manage_data.py`.

@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.api import SearchHit, SessionDependency, require_profile
 from app.database import Conversation, DerivedArtifact
-from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelAnswer, ModelRefused
+from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelAnswer, ModelRefused, SupportVerdict
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
 from app.sessions import MemoryOutput, SessionContext, is_follow_up, load_context, normalize_question, persist_exchange, retrieval_query
 from app.style import AppliedStyle, applied_style
@@ -19,6 +19,7 @@ from app.style import AppliedStyle, applied_style
 router = APIRouter(tags=["Grounded chat"])
 UNCERTAINTY = "I couldn't find enough supporting evidence in the retrieved conversation excerpts to answer that."
 INSTRUCTIONS = (Path(__file__).parent / "prompts/grounded_chat.txt").read_text()
+VERIFY = (Path(__file__).parent / "prompts/verify_support.txt").read_text()
 
 
 class RecentTurn(BaseModel):
@@ -74,7 +75,10 @@ class ChatService:
         self.provider = provider
 
     def reply(self, body: ChatInput) -> dict:
-        state = load_context(self.retrieval.database, body.profile_id, body.session_id, body.session_revision) if body.session_id else None
+        state = load_context(
+            self.retrieval.database, body.profile_id, body.session_id, body.session_revision,
+            None if body.remember else body.message,
+        ) if body.session_id else None
         result = self.generate_reply(body, state)
         if state:
             return persist_exchange(self.retrieval.database, body.profile_id, state, body.message, result, body.remember)
@@ -104,7 +108,7 @@ class ChatService:
         memory_budget = 4000
         for memory in state.memories if state else []:
             if len(memory.content) > memory_budget:
-                break
+                continue
             memories.append(memory)
             memory_budget -= len(memory.content)
         output = {
@@ -175,6 +179,20 @@ class ChatService:
             normalize_question(question) in normalize_question(old) for old in previous
         ):
             question = None
+        review = {
+            "question": body.message, "retrieval_query": query,
+            "answer": answer.answer, "follow_up_question": question,
+            "historical_excerpts": evidence,
+            "citations": [citation.model_dump() for citation in unique],
+            "live_memory": [{"memory_id": key, "text": value} for key, value in live_allowed.items()],
+            "live_citations": [citation.model_dump() for citation in live_unique],
+        }
+        try:
+            verdict = SupportVerdict.model_validate(self.provider.verify(VERIFY, json.dumps(review, ensure_ascii=False)))
+        except (ModelRefused, ValidationError) as error:
+            raise LLMError(502, "Could not verify support for the generated reply.") from error
+        if verdict.verdict != "supported":
+            raise LLMError(502, "The cited evidence does not establish the generated reply. No answer was saved.")
         return {**output, "answer": answer.answer, "status": "answered", "citations": unique,
                 "live_citations": live_unique, "follow_up_question": question}
 

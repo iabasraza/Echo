@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { api, errorText } from "./api";
+import { api, ApiError, errorText, setAccessToken } from "./api";
 import type { Profile } from "./api";
 import Workspace from "./Workspace";
 
@@ -11,10 +11,13 @@ export default function App() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     api<Profile[]>("/profiles", undefined, "GET", controller.signal)
       .then((rows) => {
+        setLocked(false);
         setProfiles(rows);
         const previous = localStorage.getItem("echo.profile");
         setSelected(
@@ -22,13 +25,16 @@ export default function App() {
         );
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(errorText(e));
+        if (!controller.signal.aborted) {
+          setLocked(e instanceof ApiError && e.status === 401);
+          setError(errorText(e));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
   async function createProfile(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -48,6 +54,22 @@ export default function App() {
     setSelected(id);
     localStorage.setItem("echo.profile", id);
   }
+  if (locked) return (
+    <main>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        setAccessToken(String(new FormData(event.currentTarget).get("token") ?? ""));
+        event.currentTarget.reset();
+        setLoading(true);
+        setAttempt(value => value + 1);
+      }}>
+        <h1>Unlock Echo</h1>
+        <label>API token <input name="token" type="password" required autoFocus /></label>
+        <button disabled={loading}>Unlock</button>
+        <p role="alert">{error}</p>
+      </form>
+    </main>
+  );
   return (
     <div className="app">
       <aside className="rail">

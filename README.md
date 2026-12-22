@@ -228,7 +228,7 @@ log fields, privacy limits, and how to reproduce a failed CI check locally.
   in `backend/.env` or the process environment. Every route except `GET /health`
   (including `/docs` and `/openapi.json`) then requires
   `Authorization: Bearer <token>`, verified with constant-time comparison and
-  never logged.
+  never logged. The web workspace prompts for this token and holds it in tab memory until reload. Use HTTPS for remote access.
 - **SQLite backups:** from `backend/`, create a consistent owner-only (`0600`)
   backup while the app is running:
 
@@ -241,6 +241,7 @@ log fields, privacy limits, and how to reproduce a failed CI check locally.
   index collection via API (`DELETE /profiles/{profile_id}`) or CLI:
 
   ```sh
+  # Also cleans up owned snapshots for a profile deleted by an older version.
   python scripts/manage_data.py delete-profile --profile-id <id>
   ```
 
@@ -322,8 +323,11 @@ and `saved_memory_ids`. Live citations point to new user statements, not imports
 - An answered reply must cite retrieved historical message IDs or selected live
   memory IDs with exact quotes from supplied evidence. Invalid or missing
   citations return 502. The two source types use separate citation arrays.
-- Citation checks establish provenance, not that every generated claim follows
-  logically from the quoted text. Retrieval and answer quality still need evaluation.
+- After exact quotes pass validation, a second call to the configured model checks whether
+  the citations support every factual claim in the answer and follow-up. It receives the
+  draft, question, retrieval query, retrieved excerpts, selected live memories, and citations.
+  An unsupported or uncertain verdict returns HTTP 502 before Echo saves the exchange.
+  Verification adds one model call per candidate answer and can make judgment errors.
 
 The question is limited to 220 characters to match the current retrieval inputs.
 You may supply up to eight recent user/assistant turns, each up to 1,000 characters;
@@ -397,9 +401,12 @@ truth or evidence of an imported historical event.
 
 Browse `/profiles/{profile_id}/live-memories` and PATCH an item's path with
 `{"active":false}` to exclude it from future live evidence, or `true` to reactivate.
-Retraction does not erase the saved turn, historical replies, or their citations.
-The prompt uses at most the 20 newest active profile memories fitting 4,000 content
-characters. Older facts are still stored; semantic live-memory search is later work.
+Retraction starts fresh model context across the profile, including recent turns, topics and previous follow-up questions. Earlier turns and citations remain visible locally. Other active memories and imported transcripts remain eligible evidence. Restoring a memory makes its saved statement available again.
+Recall searches all active saved memories in the profile using the current question and,
+for brief follow-ups, the session topic. Shared words and supported Urdu/Roman Urdu
+aliases contribute to the ranking. Rarer matches count more, with recency breaking
+ties and filling remaining slots. Up to 20 statements and 4,000 characters reach
+the model. Existing saves become searchable automatically on startup.
 
 The topic is a simple keyword label from the latest substantive user message.
 Recognised English continuations such as `Tell me more?` reuse its retrieval
@@ -578,7 +585,7 @@ Provider tests use mocked HTTP responses and fictional credentials; they make no
 OpenAI calls. No live provider key is required to run the suite.
 Automated retrieval tests use deterministic test embeddings and real ChromaDB;
 they do not download a model. To evaluate the actual local embedding model on
-three fictional paraphrase queries, run this separately from `backend`:
+seven fictional English, Urdu, and Roman Urdu queries, run this separately from `backend`:
 
 ```sh
 python -m scripts.evaluate_retrieval
@@ -588,10 +595,27 @@ The evaluation checks whether each expected source ranks first. It may download
 the model on first use. This is a small smoke evaluation, not a representative
 benchmark for your conversations or languages.
 
-Latest real-model result: **3/3 expected sources ranked first**, with cosine
-similarities of 0.385 (evening meal → restaurant/pasta), 0.428 (airport travel →
-taxi/flight), and 0.468 (learning to code → Python/programming). These values
-illustrate retrieval ranking, not confidence in a historical answer.
+On the seven-query fixture, the local MiniLM model alone ranked 4/7 expected sources
+first. Hybrid ranking reached 7/7. Search and chat combine vector candidates with
+profile-specific, rarity-weighted keyword matches. A small vocabulary links common
+Urdu and Roman Urdu spellings to English terms. Scores use the higher of cosine
+similarity and a blend of 85% keyword coverage with 15% cosine similarity.
+Rebuild each existing profile’s index once to enable the new search format.
+
+### Evaluate transcript-grounded replies
+
+From `backend/`, run `python -m scripts.evaluate_chat` to use the configured OpenAI model.
+For local inference, install the MLX LM CLI and pass `--mlx-model /path/to/model`.
+The runner uses a temporary database, imports a fictional four-message transcript, and
+sends five questions through the chat endpoint. It uses a zero retrieval threshold so
+the model sees the evidence even for unanswerable questions. Each result includes
+the delivered answer, citations, and a pass/fail verdict. A failed case yields a
+nonzero exit status.
+
+The answer key checks the requested city, speaker, and quoted evidence for two
+bookings. Three questions require abstention because a completed trip, a house
+purchase, and a ticket price are unsupported. These checks apply to the evaluation
+fixture. Production chat also reviews the draft against its cited evidence before returning it.
 
 ## Repository structure
 

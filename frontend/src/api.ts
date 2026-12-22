@@ -57,6 +57,11 @@ export class ApiError extends Error {
     super(message);
   }
 }
+let accessToken = "";
+export function setAccessToken(token: string) {
+  accessToken = token.trim();
+}
+
 export async function api<T>(
   path: string,
   body?: unknown,
@@ -68,8 +73,12 @@ export async function api<T>(
     response = await fetch(path, {
       method: body === undefined ? "GET" : method,
       signal,
-      headers:
-        body === undefined ? undefined : { "Content-Type": "application/json" },
+      mode: "same-origin",
+      redirect: "error",
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {

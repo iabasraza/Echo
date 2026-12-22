@@ -2,15 +2,18 @@
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
-from app.database import ChatSession, ChatTurn, Database, LiveMemory, TurnStyle, new_id
+from app.database import ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnStyle, new_id
+
+
+from app.memory_search import index_memory, select_memories
 
 
 router = APIRouter(prefix="/profiles/{profile_id}", tags=["Sessions and live memory"])
@@ -142,6 +145,12 @@ def review_memory(profile_id: str, memory_id: str, body: MemoryReview, session: 
     ))
     if memory is None:
         raise HTTPException(404, "Live memory not found in this profile")
+    if memory.active and not body.active:
+        session.merge(PrivacyBoundary(profile_id=profile_id, cutoff=datetime.now(timezone.utc).replace(tzinfo=None)))
+        session.execute(update(ChatSession).where(ChatSession.profile_id == profile_id).values(topic=None, topic_query=None))
+        session.execute(delete(MemoryTerm).where(MemoryTerm.memory_id == memory.id))
+    elif not memory.active and body.active:
+        index_memory(session, memory)
     memory.active = body.active
     session.commit()
     return memory
@@ -154,14 +163,23 @@ class SessionContext:
     questions: list[str]
     memories: list[LiveMemory]
     trimmed: bool
+    cutoff: datetime | None
 
 
-def load_context(database: Database, profile_id: str, session_id: str, revision: int) -> SessionContext:
+def load_context(database: Database, profile_id: str, session_id: str, revision: int, question: str | None) -> SessionContext:
     with database.sessions() as session:
         record = require_session(session, profile_id, session_id)
         if record.revision != revision:
             raise HTTPException(409, "Session changed. Reload its revision before sending another message.")
-        turns = list(session.scalars(select(ChatTurn).where(ChatTurn.session_id == session_id).order_by(
+        boundary = session.get(PrivacyBoundary, profile_id)
+        cutoff = boundary.cutoff if boundary else None
+        visible = [ChatTurn.session_id == session_id]
+        if cutoff:
+            visible.append(ChatTurn.created_at > cutoff)
+            if not session.scalar(select(ChatTurn.id).where(*visible).limit(1)):
+                session.expunge(record)
+                record.topic = record.topic_query = None
+        turns = list(session.scalars(select(ChatTurn).where(*visible).order_by(
             ChatTurn.sequence_number.desc(),
         ).limit(8)))
         turns.reverse()
@@ -172,12 +190,12 @@ def load_context(database: Database, profile_id: str, session_id: str, revision:
             trimmed = trimmed or len(text) > 1000
             history.append({"role": turn.role, "content": text[:1000]})
         questions = list(session.scalars(select(ChatTurn.follow_up_question).where(
-            ChatTurn.session_id == session_id, ChatTurn.follow_up_question.is_not(None),
+            *visible, ChatTurn.follow_up_question.is_not(None),
         ).order_by(ChatTurn.sequence_number.desc()).limit(10)))
-        memories = list(session.scalars(select(LiveMemory).join(ChatSession).where(
-            ChatSession.profile_id == profile_id, LiveMemory.active.is_(True),
-        ).order_by(LiveMemory.created_at.desc(), LiveMemory.id.desc()).limit(20)))
-        return SessionContext(record, history, questions, memories, trimmed)
+        context = SessionContext(record, history, questions, [], trimmed, cutoff)
+        if question:
+            context.memories = select_memories(session, profile_id, retrieval_query(question, context))
+        return context
 
 
 def normalize_question(text: str) -> str:
@@ -214,6 +232,9 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
         ).values(**values))
         if not changed.rowcount:
             raise HTTPException(409, "Session changed while generating the reply. Reload before retrying.")
+        boundary = session.get(PrivacyBoundary, profile_id)
+        if (boundary.cutoff if boundary else None) != state.cutoff:
+            raise HTTPException(409, "Live memory changed while generating the reply. Retry with current context.")
         cited = {citation.memory_id for citation in result["live_citations"]}
         if cited:
             active = set(session.scalars(select(LiveMemory.id).join(ChatSession).where(
@@ -240,6 +261,8 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
         for fact in dict.fromkeys(remember):
             memory = LiveMemory(id=new_id(), session_id=state.record.id, source_turn_id=user_turn.id, content=fact)
             session.add(memory)
+            session.flush()
+            index_memory(session, memory)
             saved_ids.append(memory.id)
     return {**result, "session_id": state.record.id, "session_revision": revision,
             "topic": topic, "saved_memory_ids": saved_ids}

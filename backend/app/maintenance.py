@@ -2,6 +2,8 @@
 
 import os
 import sqlite3
+import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from sqlalchemy import delete, select
@@ -32,27 +34,30 @@ def backup_database(source_path: Path, destination_path: Path) -> Path:
         raise ValueError("Backup destination must differ from the live database path.")
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
-        destination.unlink()
-
-    with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as src_conn:
-        with sqlite3.connect(str(destination)) as dst_conn:
-            src_conn.backup(dst_conn)
-    os.chmod(destination, 0o600)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as staging:
+        temporary = Path(staging.name)
+    try:
+        with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src:
+            with closing(sqlite3.connect(temporary)) as dst:
+                src.backup(dst)
+                if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise ValueError("Backup integrity check failed.")
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 
-def delete_profile_data(database: Database, retrieval: RetrievalService | None, profile_id: str) -> bool:
+def delete_profile_data(database: Database, retrieval: RetrievalService, profile_id: str) -> bool:
     """Delete a profile and all derived/live records. Returns False if missing."""
-    collection_name: str | None = None
-    with database.sessions.begin() as session:
+    with retrieval.build_lock, database.sessions.begin() as session:
         profile = session.get(Profile, profile_id)
         if profile is None:
-            return False
+            # Earlier versions could delete the SQL owner before retiring snapshots.
+            return bool(retrieval.remove_collections(profile_id))
 
         index = session.get(SemanticIndex, profile_id)
-        if index is not None:
-            collection_name = index.collection_name
+        retrieval.remove_collections(profile_id, current=index.collection_name if index else None)
 
         session_ids = select(ChatSession.id).where(ChatSession.profile_id == profile_id)
         turn_ids = select(ChatTurn.id).where(ChatTurn.session_id.in_(session_ids))
@@ -69,9 +74,4 @@ def delete_profile_data(database: Database, retrieval: RetrievalService | None, 
         session.execute(delete(SemanticIndex).where(SemanticIndex.profile_id == profile_id))
         session.delete(profile)
 
-    if collection_name and retrieval is not None:
-        try:
-            retrieval.client.delete_collection(collection_name)
-        except Exception:
-            pass  # Vector index may already be removed or never materialized on disk.
     return True

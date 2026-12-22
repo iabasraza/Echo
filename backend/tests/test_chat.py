@@ -27,9 +27,15 @@ class MockModel:
     def __init__(self):
         self.requests = []
         self.mode = "answer"
+        self.verifications = []
+        self.verdict = "supported"
+        self.proposal = None
 
     def handle(self, request):
         payload = json.loads(request.content)
+        if payload["text"]["format"]["name"] == "echo_support_verdict":
+            self.verifications.append(json.loads(payload["input"][0]["content"]))
+            return httpx.Response(200, json=completed({"verdict": self.verdict}))
         self.requests.append(payload)
         context = json.loads(payload["input"][0]["content"])
         evidence = context["historical_excerpts"][0]
@@ -39,6 +45,8 @@ class MockModel:
             "live_citations": [], "follow_up_question": None,
             "citations": [{"message_id": evidence["message_id"], "quote": evidence["text"]}],
         }
+        if self.proposal:
+            answer["answer"], answer["citations"][0]["quote"] = self.proposal
         if self.mode == "bad_id":
             answer["citations"][0]["message_id"] = "unretrieved-id"
         elif self.mode == "bad_quote":
@@ -224,3 +232,66 @@ def test_chat_prompt_excludes_other_profiles(configured):
     assert response.status_code == 200
     assert "secret from another profile" not in response.text
     assert "secret from another profile" not in json.dumps(model.requests)
+
+
+@pytest.mark.parametrize(("claim", "quote", "verdict"), [
+    ("Ali finished studying Python.", "study Python functions", "unsupported"),
+    ("Sara planned to study Python.", "Tomorrow we will study Python functions.", "unsupported"),
+    ("Ali proposed studying Python and buying a house.", "study Python functions", "unsupported"),
+    ("Ali will study at nine tomorrow.", "Tomorrow", "uncertain"),
+    ("Ali proposed studying Python.", "study Python functions", "supported"),
+    ("Ali proposed studying Python.", "study Python functions", "malformed"),
+])
+def test_chat_checks_support_before_persisting(configured, claim, quote, verdict):
+    client, pid, model = configured
+    sid = client.post(f"/profiles/{pid}/sessions", json={"title": "Review"}).json()["id"]
+    model.proposal = claim, quote
+    model.verdict = verdict
+    response = ask(client, pid, session_id=sid, session_revision=0)
+    review, = model.verifications
+    citation, = review["citations"]
+    source, = review["historical_excerpts"]
+    assert review["answer"] == claim and citation["quote"] == quote
+    assert citation["message_id"] == source["message_id"] and source["speaker"] == "Ali"
+    assert source["text"] == "Tomorrow we will study Python functions."
+    assert quote in source["text"]
+    saved = client.get(f"/profiles/{pid}/sessions/{sid}/turns").json()["total"]
+    if verdict == "supported":
+        assert response.json()["answer"] == claim and saved == 2
+    else:
+        assert response.status_code == 502 and claim not in response.text and saved == 0
+
+
+def test_real_verifier_handles_cropped_negation_through_chat(tmp_path, monkeypatch):
+    """Opt-in semantic check. Generation is controlled, the verifier runs local inference."""
+    import os
+    from pathlib import Path
+    from app.llm import ModelAnswer
+    from scripts.evaluate_chat import LocalModel
+
+    model_path = os.environ.get("ECHO_TEST_MLX_MODEL")
+    if not model_path:
+        pytest.skip("Set ECHO_TEST_MLX_MODEL to a local MLX model directory")
+    provider = LocalModel(Path(model_path))
+    claim = "Sara bought the house in Dover."
+    quote = "buy the house in Dover"
+
+    def generate(instructions, context):
+        source = json.loads(context)["historical_excerpts"][0]
+        return ModelAnswer(answer=claim, insufficient_evidence=False,
+                           citations=[{"message_id": source["message_id"], "quote": quote}],
+                           live_citations=[], follow_up_question=None)
+
+    monkeypatch.setattr(provider, "generate", generate)
+    with TestClient(create_app(tmp_path / "eval.db", embedder=TestEmbeddings(),
+                               llm_provider=provider, api_token="")) as client:
+        pid = client.post("/profiles", json={"name": "Fictional"}).json()["id"]
+        client.post(f"/profiles/{pid}/imports", json={"title": "Purchase", "date_order": "day-first",
+                    "transcript": "14/10/2026, 09:00 - Sara: I did not buy the house in Dover."}).raise_for_status()
+        client.post(f"/profiles/{pid}/memories/index").raise_for_status()
+        question = "Did Sara buy the house in Dover?"
+        rejected = ask(client, pid, message=question)
+        assert rejected.status_code == 502 and "does not establish" in rejected.text
+        claim = "Sara said she did not buy the house in Dover."
+        quote = "did not buy the house in Dover"
+        assert ask(client, pid, message=question).raise_for_status().json()["answer"] == claim

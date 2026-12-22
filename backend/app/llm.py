@@ -33,10 +33,17 @@ class LiveCitation(BaseModel):
 ModelAnswer.model_rebuild()
 
 
+class SupportVerdict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verdict: Literal["supported", "unsupported", "uncertain"]
+
+
 class LLMProvider(Protocol):
     model: str
 
     def generate(self, instructions: str, context: str) -> ModelAnswer: ...
+
+    def verify(self, instructions: str, context: str) -> SupportVerdict: ...
 
 
 class LLMError(RuntimeError):
@@ -81,6 +88,12 @@ class OpenAIProvider:
         self.sleep = sleep
 
     def generate(self, instructions: str, context: str) -> ModelAnswer:
+        return self._request(instructions, context, ModelAnswer, "echo_grounded_reply")
+
+    def verify(self, instructions: str, context: str) -> SupportVerdict:
+        return self._request(instructions, context, SupportVerdict, "echo_support_verdict")
+
+    def _request(self, instructions, context, response_type, schema_name):
         if not self.settings.api_key.get_secret_value() or not self.model.strip():
             raise LLMError(503, "Configure OPENAI_API_KEY and LLM_MODEL in backend/.env, then restart the server.")
         body = {
@@ -88,8 +101,8 @@ class OpenAIProvider:
             "input": [{"role": "user", "content": context}], "store": False,
             "max_output_tokens": self.settings.max_output_tokens,
             "text": {"format": {
-                "type": "json_schema", "name": "echo_grounded_reply", "strict": True,
-                "schema": ModelAnswer.model_json_schema(),
+                "type": "json_schema", "name": schema_name, "strict": True,
+                "schema": response_type.model_json_schema(),
             }},
         }
         with httpx.Client(timeout=self.settings.timeout_seconds, transport=self.transport, trust_env=False) as client:
@@ -136,6 +149,6 @@ class OpenAIProvider:
                         raise ModelRefused()
                     if content.get("type") == "output_text":
                         texts.append(content["text"])
-            return ModelAnswer.model_validate_json("".join(texts))
+            return response_type.model_validate_json("".join(texts))
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise LLMError(502, "The model returned an incomplete or invalid structured reply.") from error

@@ -251,3 +251,63 @@ def test_provider_errors_do_not_log_profile_ids_or_source_text(semantic_client, 
     assert 'details redacted' in caplog.text
     assert 'private-source-content' not in caplog.text and pid not in caplog.text
     assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_rebuild_and_deletion_retire_private_snapshots(semantic_client):
+    client, _ = semantic_client
+    pid = profile(client)
+    ingest(client, pid, "private pasta")
+    assert build(client, pid).status_code == 200
+    store = client.app.state.retrieval.client
+    assert build(client, pid).status_code == 200
+    assert store.count_collections() == 1
+    legacy = store.create_collection("echo-legacy-snapshot")
+    legacy.add(ids=["old"], embeddings=[[1., 0.]], metadatas=[{"profile_id": pid}], documents=["private pasta"])
+    assert client.delete(f"/profiles/{pid}").status_code == 204
+    assert store.count_collections() == 0
+
+
+def test_failed_collection_deletion_keeps_profile_for_retry(semantic_client, monkeypatch):
+    client, _ = semantic_client
+    pid = profile(client)
+    ingest(client, pid, "Private pasta")
+    assert build(client, pid).is_success
+    store = client.app.state.retrieval.client
+    with monkeypatch.context() as patch:
+        def fail(_name):
+            raise RuntimeError("simulated cleanup failure")
+        patch.setattr(store, "delete_collection", fail)
+        with pytest.raises(RuntimeError, match="cleanup failure"):
+            client.delete(f"/profiles/{pid}")
+    assert any(row["id"] == pid for row in client.get("/profiles").json())
+    assert client.delete(f"/profiles/{pid}").status_code == 204
+    assert store.count_collections() == 0
+
+
+def test_exact_match_outside_vector_shortlist_survives_reranking(semantic_client):
+    client, embedder = semantic_client
+    pid = profile(client)
+    def embed(texts):
+        return [[0., 1.] if "locker" in text else [0.6, -0.8] if "decoy" in text
+                else [1., 0.] for text in texts]
+    embedder.embed = embed
+    for n in range(8):
+        ingest(client, pid, f"decoy {n}")
+    expected = ingest(client, pid, "locker reference QZ-8147")
+    assert build(client, pid).is_success
+    hit, = search(client, pid, "qz-8147", limit=1, min_score=0.7).json()["items"]
+    assert hit["conversation_id"] == expected and hit["messages"][0]["text"].endswith("QZ-8147")
+
+
+def test_cross_script_keyword_index_is_profile_scoped_and_deleted(semantic_client):
+    from app.database import ChunkTerm
+    client, _ = semantic_client
+    pid, other = profile(client), profile(client)
+    for owner in (pid, other):
+        ingest(client, owner, "پرواز شام کو ہے")
+        assert build(client, owner).is_success
+    hits = search(client, pid, "Parwaaz kab hai?").json()["items"]
+    assert len(hits) == 1 and hits[0]["messages"][0]["text"] == "پرواز شام کو ہے"
+    assert client.delete(f"/profiles/{pid}").is_success
+    with client.app.state.database.sessions() as session:
+        assert set(session.scalars(select(ChunkTerm.profile_id))) == {other}

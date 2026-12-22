@@ -2,6 +2,7 @@ fastapi==0.143.1
 uvicorn==0.54.0
 pydantic==2.14.1
 sqlalchemy==2.1.4
+filelock==4.2.0
 chromadb==1.5.9
 httpx==0.28.1
 python-dotenv==1.2.4

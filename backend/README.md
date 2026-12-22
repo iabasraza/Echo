@@ -541,8 +541,10 @@ promoted into facts. The same assertion may be saved again in another turn, keep
 its separate provenance. There is no automatic extraction, merge, conflict
 resolution, or general cross-session history sharing.
 
-Recall uses up to the 20 newest active memories across the same profile, fitting
-4,000 content characters. Session history itself stays session-specific. The prompt
+Recall ranks all active memories across the same profile by rarity-weighted query term
+matches, including the transcript search vocabulary’s Urdu/Roman Urdu aliases.
+Follow-ups use the session topic. Recency breaks ties and fills unused slots.
+The prompt includes up to 20 memories within 4,000 content characters. Session history itself stays session-specific. The prompt
 labels memories `source=live`, with source turn and session IDs, and treats them as
 unverified user statements. For a live-only claim the model must use
 `live_citations=[{"memory_id":"...","quote":"exact excerpt"}]`, while imported

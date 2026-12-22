@@ -46,6 +46,8 @@ def test_undated_import_export_index_artifacts_style_and_mocked_chat(tmp_path):
     requests = []
     def handle(request):
         payload = json.loads(request.content)
+        if payload["text"]["format"]["name"] == "echo_support_verdict":
+            return httpx.Response(200, json=completed({"verdict": "supported"}))
         requests.append(payload)
         source = json.loads(payload['input'][0]['content'])['historical_excerpts'][0]
         assert source['timestamp'] is None

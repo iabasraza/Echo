@@ -261,8 +261,8 @@ export default function Tools({
         <>
           <p className="muted">
             These are statements you chose to save. They are available across
-            this profile’s chats. Retraction stops future use as evidence;
-            earlier turns remain.
+            this profile’s chats. Retracting a memory resets the AI’s recent conversation context across this profile.
+            You can still read earlier turns and restore the memory.
           </p>
           {!loading && !memories.length && (
             <div className="empty-card">

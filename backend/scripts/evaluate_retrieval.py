@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.retrieval import LocalEmbeddings
+from app.database import SemanticIndex
 
 
 CASES = [
@@ -20,6 +21,10 @@ CASES = [
      "How will we travel to the airport?"),
     ("Tomorrow we will study Python functions and practice programming together.",
      "What are our plans for learning to code?"),
+    ("سالگرہ کا کیک شام کو لے آنا۔", "Salgirah ka cake?"),
+    ("Imtehan Monday ko hai.", "امتحان کب ہے؟"),
+    ("پرواز صبح چھ بجے ہے۔", "Parwaaz kab hai?"),
+    ("The spare locker reference is QZ-8147.", "QZ-8147"),
 ]
 
 
@@ -44,16 +49,27 @@ def main():
                 # Include the underlying cause for a developer running this diagnostic.
                 response.raise_for_status()
             print("Index:", response.json())
+            retrieval = client.app.state.retrieval
+            with retrieval.database.sessions() as session:
+                name = session.get(SemanticIndex, pid).collection_name
+            collection = retrieval.client.get_collection(name, embedding_function=None)
+            baseline = hybrid = 0
             for (_, query), expected in zip(CASES, conversations, strict=True):
                 response = client.get(f"/profiles/{pid}/memories/search", params={
                     "q": query, "limit": 1, "min_score": 0,
                 })
                 response.raise_for_status()
                 hit = response.json()["items"][0]
-                assert hit["conversation_id"] == expected, f"Wrong top result for: {query}"
+                dense = collection.query(query_embeddings=retrieval.vectors([query]), n_results=1,
+                                         include=["metadatas"])
+                baseline += dense["metadatas"][0][0]["conversation_id"] == expected
+                correct = hit["conversation_id"] == expected
+                hybrid += correct
                 assert hit["messages"] and hit["spans"]
-                print(f"PASS ({hit['score']:.3f}): {query} -> {hit['text']}")
-            print("3/3 fictional paraphrase queries ranked the expected source first.")
+                print(f"{'PASS' if correct else 'MISS'} ({hit['score']:.3f}): {query} -> {hit['text']}")
+            print(f"Top-1 accuracy: vector-only {baseline}/{len(CASES)}, hybrid {hybrid}/{len(CASES)}")
+            if hybrid != len(CASES):
+                raise SystemExit(1)
 
 
 if __name__ == "__main__":

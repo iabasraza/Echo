@@ -25,6 +25,9 @@ class Provider:
         self.mode = "normal"
         self.on_generate = None
 
+    def verify(self, instructions, context):
+        return {"verdict": "supported"}
+
     def generate(self, instructions, context):
         data = json.loads(context)
         self.contexts.append(data)

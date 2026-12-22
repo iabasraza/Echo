@@ -238,3 +238,22 @@ test("undated import sends explicit labels without an invented date order", asyn
     speakers: ["Sara", "Ali"],
   });
 });
+
+test("unlocks a protected workspace with an in-memory bearer token", async () => {
+  const { setAccessToken } = await import("./api");
+  const fetcher = vi.fn(async (_path: string, init: RequestInit) =>
+    new Headers(init.headers).get("Authorization") === "Bearer test-key"
+      ? new Response("[]")
+      : new Response('{"detail":"Authentication required."}', { status: 401 }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText("API token"), "test-key");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(await screen.findByLabelText("Create a profile")).toBeInTheDocument();
+    expect(JSON.stringify(localStorage)).not.toContain("test-key");
+  } finally {
+    setAccessToken("");
+  }
+});

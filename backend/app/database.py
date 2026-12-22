@@ -74,6 +74,29 @@ class Database:
         from app.migrations import allow_undated
         allow_undated(self.engine, self.path)
         Base.metadata.create_all(self.engine)
+        from app.memory_search import backfill_memory_terms
+        with self.sessions.begin() as session:
+            backfill_memory_terms(session)
+        # Older databases may already contain retracted statements.
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql("""
+                INSERT OR IGNORE INTO privacy_boundaries(profile_id, cutoff)
+                SELECT DISTINCT s.profile_id, ? FROM live_memories m
+                JOIN chat_sessions s ON m.session_id = s.id WHERE m.active = 0
+            """, (datetime.now(timezone.utc).replace(tzinfo=None).isoformat(" "),))
+
+
+class PrivacyBoundary(Base):
+    __tablename__ = "privacy_boundaries"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    cutoff: Mapped[datetime] = mapped_column(DateTime)
+
+
+class ChunkTerm(Base):
+    __tablename__ = "chunk_terms"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    term: Mapped[str] = mapped_column(primary_key=True)
+    chunk_id: Mapped[str] = mapped_column(primary_key=True)
 
 
 class SemanticIndex(Base):
@@ -144,6 +167,12 @@ class LiveMemory(Base):
     content: Mapped[str]
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class MemoryTerm(Base):
+    __tablename__ = "memory_terms"
+    memory_id: Mapped[str] = mapped_column(ForeignKey("live_memories.id", ondelete="CASCADE"), primary_key=True)
+    term: Mapped[str] = mapped_column(primary_key=True, index=True)
 
 
 class ProfileStyle(Base):

@@ -178,3 +178,13 @@ def test_manage_data_cli_backup_and_delete(tmp_path: Path, capsys):
     assert "Deleted profile cli-profile" in capsys.readouterr().out
 
     assert manage_data_main(["--db", str(db_path), "delete-profile", "--profile-id", "cli-profile"]) == 1
+
+
+def test_invalid_source_preserves_existing_backup(tmp_path):
+    source, destination = tmp_path / "invalid.db", tmp_path / "backup.db"
+    source.write_bytes(b"invalid database")
+    destination.write_bytes(b"previous recovery copy")
+    with pytest.raises(sqlite3.DatabaseError):
+        backup_database(source, destination)
+    assert destination.read_bytes() == b"previous recovery copy"
+    assert set(tmp_path.iterdir()) == {source, destination}

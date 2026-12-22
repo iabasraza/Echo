@@ -26,6 +26,9 @@ class ConversationProvider:
         self.launder_live = False
         self.on_generate = None
 
+    def verify(self, instructions, context):
+        return {"verdict": "supported"}
+
     def generate(self, instructions, context):
         data = json.loads(context)
         self.contexts.append(data)
@@ -334,3 +337,66 @@ def test_live_citation_ids_and_quotes_are_validated(setup, field, value):
     provider.generate = invalid_citation
     assert ask(client, pid, sid, 1).status_code == 502
     assert client.get(f"/profiles/{pid}/sessions/{sid}").json()["revision"] == 1
+
+
+def test_retraction_excludes_history_topics_and_prior_answers(setup):
+    client, pid, provider = setup
+    sid = new_session(client, pid)
+    memory = save_memory(client, pid, sid)["saved_memory_ids"][0]
+    other = new_session(client, pid)
+    assert ask(client, pid, other, 0, "Where do I live?").status_code == 200
+    index_history(client, pid)
+    assert client.patch(f"/profiles/{pid}/live-memories/{memory}", json={"active": False}).is_success
+    for session_id in (sid, other):
+        before = len(provider.contexts)
+        assert ask(client, pid, session_id, 1, "Tell me more", min_score=0).is_success
+        assert len(provider.contexts) == before + 1
+        assert "lahore" not in json.dumps(provider.contexts[-1]).lower()
+        assert provider.contexts[-1]["recent_turns"] == []
+
+
+def test_chat_recalls_old_fact_across_sessions_and_respects_retraction(setup):
+    client, pid, provider = setup
+    source = new_session(client, pid)
+    fact = "My سالگرہ dinner is at Cedar Hall."
+    old_id = save_memory(client, pid, source, text=fact)["saved_memory_ids"][0]
+    for revision in range(1, 25):
+        save_memory(client, pid, source, revision, f"Notebook entry {revision}.")
+    other = client.post("/profiles", json={"name": "Other workspace"}).json()["id"]
+    private = save_memory(client, other, new_session(client, other), text="My birthday dinner is private.")["saved_memory_ids"][0]
+    sid = new_session(client, pid)
+    question = "What did I save about my birthday?"
+    for revision, active in enumerate([True, False, True]):
+        if revision:
+            client.patch(f"/profiles/{pid}/live-memories/{old_id}", json={"active": active}).raise_for_status()
+        result = ask(client, pid, sid, revision, question).raise_for_status().json()
+        seen = [row["memory_id"] for row in provider.contexts[-1]["live_memory"]]
+        assert private not in seen and len(seen) <= 20
+        assert (old_id in seen) == active
+        if active:
+            assert seen[0] == old_id
+            assert result["live_citations"] == [{"memory_id": old_id, "quote": fact}]
+            assert result["citations"] == []
+    followup = ask(client, pid, sid, 3, "Tell me more").raise_for_status().json()
+    assert followup["live_citations"][0]["memory_id"] == old_id
+
+
+def test_existing_saves_are_searchable_after_upgrade_without_reindexing(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "upgrade.db"
+    def app():
+        return create_app(path, embedder=Embeddings(), llm_provider=ConversationProvider(), api_token="")
+
+    with TestClient(app()) as first:
+        pid = first.post("/profiles", json={"name": "Upgrade"}).json()["id"]
+        sid = new_session(first, pid)
+        fact = "The telescope serial number is ZQ-127."
+        saved = save_memory(first, pid, sid, text=fact)["saved_memory_ids"][0]
+        for revision in range(1, 22):
+            save_memory(first, pid, sid, revision, f"Notebook entry {revision}.")
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TABLE memory_terms")  # Pre-upgrade database with existing saved statements.
+    with TestClient(app()) as second:
+        result = ask(second, pid, new_session(second, pid), 0, "What is my telescope serial number?")
+        assert result.raise_for_status().json()["live_citations"] == [{"memory_id": saved, "quote": fact}]

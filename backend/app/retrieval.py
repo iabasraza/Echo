@@ -8,13 +8,16 @@ from dataclasses import dataclass
 from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
-from threading import Lock
+from filelock import FileLock
 from typing import Protocol
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, insert, select
 
-from app.database import Conversation, Database, Message, SemanticIndex
+from app.database import ChunkTerm, Conversation, Database, Message, SemanticIndex
+
+
+from app.lexical import lexical_candidates, terms
 
 
 logger = logging.getLogger(__name__)
@@ -105,7 +108,7 @@ def source_fingerprint(session, profile_id: str) -> str:
     records = session.execute(select(Conversation.id, Conversation.source_hash).where(
         Conversation.profile_id == profile_id,
     ).order_by(Conversation.id)).all()
-    return sha256(json.dumps(["chunks-v1", [list(row) for row in records]]).encode()).hexdigest()
+    return sha256(json.dumps(["chunks-lexical-v1", [list(row) for row in records]]).encode()).hexdigest()
 
 
 class RetrievalService:
@@ -115,7 +118,7 @@ class RetrievalService:
         self.database = database
         self.path = Path(database.engine.url.database).parent
         self.embedder = embedder or LocalEmbeddings(self.path / "models/all-MiniLM-L6-v2")
-        self.build_lock = Lock()
+        self.build_lock = FileLock(self.path / "semantic-index.lock")
 
     @cached_property
     def client(self):
@@ -125,6 +128,22 @@ class RetrievalService:
         return chromadb.PersistentClient(
             path=str(self.path / "chroma"), settings=Settings(anonymized_telemetry=False),
         )
+
+    def remove_collections(self, profile_id: str, *, current: str | None = None, keep: str | None = None) -> int:
+        removed = 0
+        for collection in self.client.list_collections():
+            if collection.name == keep or not collection.name.startswith("echo-"):
+                continue
+            owner = (collection.metadata or {}).get("profile_id")
+            if owner is None and collection.name != current:
+                # Older snapshots only recorded ownership on their chunks.
+                records = collection.get(limit=1, include=["metadatas"])
+                metadata = records["metadatas"] or []
+                owner = metadata[0].get("profile_id") if metadata else None
+            if collection.name == current or owner == profile_id:
+                self.client.delete_collection(collection.name)
+                removed += 1
+        return removed
 
     def vectors(self, texts: list[str]) -> list[list[float]]:
         vectors = self.embedder.embed(texts)
@@ -148,7 +167,7 @@ class RetrievalService:
             created = False
             try:
                 collection = self.client.create_collection(
-                    name, embedding_function=None, configuration={"hnsw": {"space": "cosine"}},
+                    name, embedding_function=None, metadata={"profile_id": profile_id}, configuration={"hnsw": {"space": "cosine"}},
                 )
                 created = True
                 for start in range(0, len(chunks), self.batch_size):
@@ -165,15 +184,25 @@ class RetrievalService:
                 with self.database.sessions.begin() as session:
                     if source_fingerprint(session, profile_id) != fingerprint:
                         raise IndexRequired("Imports changed during indexing. Build the index again.")
+                    session.execute(delete(ChunkTerm).where(ChunkTerm.profile_id == profile_id))
+                    for start in range(0, len(chunks), self.batch_size):
+                        postings = []
+                        for chunk in chunks[start:start + self.batch_size]:
+                            chunk_id = chunk.id
+                            postings.extend({"profile_id": profile_id, "term": word, "chunk_id": chunk_id}
+                                            for word in terms(chunk.text))
+                        if postings:
+                            session.execute(insert(ChunkTerm), postings)
                     index = session.get(SemanticIndex, profile_id)
                     if index is None:
                         index = SemanticIndex(profile_id=profile_id)
                         session.add(index)
+                    previous = index.collection_name
                     index.collection_name = name
                     index.fingerprint = fingerprint
                     index.model = self.embedder.model
                     index.chunk_count = len(chunks)
-                return {"profile_id": profile_id, "chunks": len(chunks), "model": self.embedder.model}
+
             except Exception as error:
                 if created:
                     try:
@@ -185,8 +214,41 @@ class RetrievalService:
                 logger.error("Semantic index build failed (details redacted); see the HTTP request reference.")
                 raise RetrievalUnavailable("Indexing failed; source messages and the previous index are unchanged.") from error
 
+            try:
+                self.remove_collections(profile_id, current=previous, keep=name)
+            except Exception as error:
+                raise RetrievalUnavailable("Index published but old snapshot cleanup failed. Retry indexing.") from error
+            return {"profile_id": profile_id, "chunks": len(chunks), "model": self.embedder.model}
+
+    def ranked_chunks(self, session, collection, index, query, limit):
+        pool_size = min(limit * 4, index.chunk_count)
+        vector = self.vectors([query])
+        candidates = {}
+
+        def collect(count, ids=None):
+            result = collection.query(query_embeddings=vector, ids=ids, n_results=count,
+                                      where={"profile_id": index.profile_id},
+                                      include=["documents", "metadatas", "distances"])
+            for chunk_id, text, metadata, distance in zip(
+                result["ids"][0], result["documents"][0], result["metadatas"][0], result["distances"][0], strict=True,
+            ):
+                candidates[chunk_id] = (text, metadata, max(0.0, min(1.0, 1.0 - distance)))
+
+        collect(pool_size)
+        lexical = lexical_candidates(session, index.profile_id, query, index.chunk_count, pool_size)
+        missing = sorted(lexical.keys() - candidates.keys())
+        if missing:
+            collect(len(missing), missing)
+
+        ranked = []
+        for chunk_id, (text, metadata, semantic) in candidates.items():
+            coverage = lexical.get(chunk_id, 0.0)
+            score = max(semantic, 0.85 * coverage + 0.15 * semantic)
+            ranked.append((score, coverage, chunk_id, text, metadata))
+        return sorted(ranked, key=lambda row: (-row[0], -row[1], row[2]))
+
     def search(self, profile_id: str, query: str, limit: int, min_score: float) -> dict:
-        with self.database.sessions() as session:
+        with self.build_lock, self.database.sessions() as session:
             index = session.get(SemanticIndex, profile_id)
             if index is None or index.fingerprint != source_fingerprint(session, profile_id) or index.model != self.embedder.model:
                 raise IndexRequired("Build this profile's index before searching; it is missing or out of date.")
@@ -194,15 +256,9 @@ class RetrievalService:
                 return {"items": [], "model": index.model}
             try:
                 collection = self.client.get_collection(index.collection_name, embedding_function=None)
-                result = collection.query(
-                    query_embeddings=self.vectors([query]), n_results=min(limit, index.chunk_count),
-                    where={"profile_id": profile_id}, include=["documents", "metadatas", "distances"],
-                )
+                ranked = self.ranked_chunks(session, collection, index, query, limit)
                 items = []
-                for chunk_id, text, metadata, distance in zip(
-                    result["ids"][0], result["documents"][0], result["metadatas"][0], result["distances"][0], strict=True,
-                ):
-                    score = max(0.0, min(1.0, 1.0 - distance))
+                for score, _, chunk_id, text, metadata in ranked[:limit]:
                     if score < min_score:
                         continue
                     spans = json.loads(metadata["spans"])

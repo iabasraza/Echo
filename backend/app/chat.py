@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy import select
 
 from app.api import SearchHit, SessionDependency, require_profile
+from app.casual import social_turn
 from app.database import Conversation, DerivedArtifact
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelAnswer, ModelRefused, SupportVerdict
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
@@ -20,6 +21,10 @@ router = APIRouter(tags=["Grounded chat"])
 UNCERTAINTY = "I couldn't find enough supporting evidence in the retrieved conversation excerpts to answer that."
 INSTRUCTIONS = (Path(__file__).parent / "prompts/grounded_chat.txt").read_text()
 VERIFY = (Path(__file__).parent / "prompts/verify_support.txt").read_text()
+
+
+CASUAL = (Path(__file__).parent / "prompts/casual_chat.txt").read_text()
+CASUAL_VERIFY = (Path(__file__).parent / "prompts/verify_casual.txt").read_text()
 
 
 class RecentTurn(BaseModel):
@@ -52,7 +57,7 @@ class ChatInput(BaseModel):
 
 class ChatOutput(BaseModel):
     answer: str
-    status: Literal["answered", "insufficient_evidence", "refused", "memory_saved"]
+    status: Literal["casual", "answered", "insufficient_evidence", "refused", "memory_saved"]
     citations: list[Citation]
     context: list[SearchHit]
     summary_ids: list[str]
@@ -67,6 +72,15 @@ class ChatOutput(BaseModel):
     saved_memory_ids: list[str] = Field(default_factory=list)
     retrieval_query: str
     style: AppliedStyle | None = None
+
+
+def may_ask(body: ChatInput, state: SessionContext | None) -> bool:
+    return body.allow_follow_up and (state is None or state.record.revision - state.record.last_follow_up_revision >= 2)
+
+
+def new_question(question: str | None, earlier: list[str]) -> str | None:
+    normalized = normalize_question(question or "")
+    return None if not normalized or any(normalized in normalize_question(old) for old in earlier) else question
 
 
 class ChatService:
@@ -84,6 +98,38 @@ class ChatService:
             return persist_exchange(self.retrieval.database, body.profile_id, state, body.message, result, body.remember)
         return result
 
+    def casual_reply(self, body: ChatInput, state: SessionContext | None, base: dict) -> dict:
+        with self.retrieval.database.sessions() as session:
+            style = applied_style(session, body.profile_id)
+        allowed = may_ask(body, state)
+        context = {
+            "message": body.message,
+            "recent_social_turns": state.casual_history[-4:] if state else [],
+            "presentation_style": style["settings"] if style else None,
+            "follow_up_allowed": allowed,
+        }
+        try:
+            draft = ModelAnswer.model_validate(self.provider.generate(CASUAL, json.dumps(context, ensure_ascii=False)))
+            if draft.citations or draft.live_citations or draft.insufficient_evidence:
+                raise LLMError(502, "The model did not return a valid social reply.")
+            earlier = [body.message] + (state.questions if state else []) + [
+                turn["content"] for turn in context["recent_social_turns"] if turn["role"] == "assistant"]
+            follow_up = new_question(draft.follow_up_question, earlier) if allowed else None
+            review = {"message": body.message, "recent_social_turns": context["recent_social_turns"],
+                      "answer": draft.answer, "follow_up_question": follow_up}
+        except ModelRefused:
+            return {**base, "answer": "I can't help with that request.", "status": "refused", "model": self.provider.model}
+        except ValidationError as error:
+            raise LLMError(502, "Could not validate the social reply.") from error
+        try:
+            verdict = SupportVerdict.model_validate(self.provider.verify(CASUAL_VERIFY, json.dumps(review, ensure_ascii=False)))
+        except (ModelRefused, ValidationError) as error:
+            raise LLMError(502, "Could not verify the social reply.") from error
+        if verdict.verdict != "supported":
+            raise LLMError(502, "The social reply contained an unverified claim. No answer was saved.")
+        return {**base, "answer": draft.answer, "status": "casual", "style": style,
+                "model": self.provider.model, "follow_up_question": follow_up}
+
     def generate_reply(self, body: ChatInput, state: SessionContext | None) -> dict:
         query = retrieval_query(body.message, state)
         base = {"context": [], "summary_ids": [], "history_trimmed": False,
@@ -91,6 +137,8 @@ class ChatService:
                 "live_memory_context": [], "follow_up_question": None, "retrieval_query": query, "style": None}
         if body.remember:
             return {**base, "answer": "I've saved the information you explicitly asked me to remember as live memory.", "status": "memory_saved"}
+        if social_turn(body.message, bool(state and state.casual_history)):
+            return self.casual_reply(body, state, base)
         # New sessions can use live memory before any historical transcript is imported.
         with self.retrieval.database.sessions() as session:
             has_history = session.scalar(select(Conversation.id).where(Conversation.profile_id == body.profile_id).limit(1)) is not None
@@ -145,7 +193,7 @@ class ChatService:
         with self.retrieval.database.sessions() as session:
             output["style"] = applied_style(session, body.profile_id)
         questions = state.questions if state else []
-        follow_up_allowed = body.allow_follow_up and (state is None or state.record.revision - state.record.last_follow_up_revision >= 2)
+        follow_up_allowed = may_ask(body, state)
         context = json.dumps({
             "question": body.message, "recent_turns": history,
             "historical_excerpts": evidence, "reviewed_summary_hints": hints,
@@ -173,12 +221,8 @@ class ChatService:
             raise LLMError(502, "The model reply failed source validation. No generated answer was returned.")
         unique = list({(citation.message_id, citation.quote): citation for citation in answer.citations}.values())
         live_unique = list({(citation.memory_id, citation.quote): citation for citation in answer.live_citations}.values())
-        question = answer.follow_up_question
         previous = questions + [turn["content"] for turn in history if turn["role"] == "assistant"] + [body.message]
-        if not follow_up_allowed or not question or not normalize_question(question) or any(
-            normalize_question(question) in normalize_question(old) for old in previous
-        ):
-            question = None
+        question = new_question(answer.follow_up_question, previous) if follow_up_allowed else None
         review = {
             "question": body.message, "retrieval_query": query,
             "answer": answer.answer, "follow_up_question": question,

@@ -30,14 +30,31 @@ class MockModel:
         self.verifications = []
         self.verdict = "supported"
         self.proposal = None
+        self.social_answer = "Hello!"
+        self.social_question = None
+        self.social_extra = {}
 
     def handle(self, request):
         payload = json.loads(request.content)
         if payload["text"]["format"]["name"] == "echo_support_verdict":
             self.verifications.append(json.loads(payload["input"][0]["content"]))
+            if self.verdict == "refuse":
+                return httpx.Response(200, json={"status": "completed", "output": [
+                    {"type": "message", "content": [{"type": "refusal", "refusal": "Declined"}]},
+                ]})
             return httpx.Response(200, json=completed({"verdict": self.verdict}))
         self.requests.append(payload)
         context = json.loads(payload["input"][0]["content"])
+        if "recent_social_turns" in context:
+            if self.mode == "refuse":
+                return httpx.Response(200, json={"status": "completed", "output": [
+                    {"type": "message", "content": [{"type": "refusal", "refusal": "Declined"}]},
+                ]})
+            return httpx.Response(200, json=completed({
+                "answer": self.social_answer, "citations": [], "live_citations": [],
+                "follow_up_question": self.social_question, "insufficient_evidence": False,
+                **self.social_extra,
+            }))
         evidence = context["historical_excerpts"][0]
         answer = {
             "answer": "Ali proposed studying Python functions tomorrow.",
@@ -295,3 +312,150 @@ def test_real_verifier_handles_cropped_negation_through_chat(tmp_path, monkeypat
         claim = "Sara said she did not buy the house in Dover."
         quote = "did not buy the house in Dover"
         assert ask(client, pid, message=question).raise_for_status().json()["answer"] == claim
+
+
+def test_casual_chat_uses_only_reviewed_style_and_social_history(configured):
+    client, _, model = configured
+    pid = client.post("/profiles", json={"name": "No imports"}).json()["id"]
+    sid = client.post(f"/profiles/{pid}/sessions", json={"title": "Conversation"}).json()["id"]
+    settings = {"enabled": True, "tone": "warm", "language": "roman_urdu", "capitalization": "mostly_lowercase"}
+    client.patch(f"/profiles/{pid}/style", json={"revision": 0, "settings": settings}).raise_for_status()
+    model.social_answer = "salaam! kaise hain aap?"
+    for rev, message in enumerate(["hey, how are you?", "I'm a little bored", "yes please"]):
+        reply = ask(client, pid, message=message, session_revision=rev, session_id=sid).raise_for_status().json()
+        assert reply["status"] == "casual" and reply["answer"] == model.social_answer
+        assert reply["citations"] == reply["live_citations"] == reply["context"] == reply["live_memory_context"] == []
+        context = json.loads(model.requests[-1]["input"][0]["content"])
+        assert context["presentation_style"]["language"] == "roman_urdu"
+        assert context["presentation_style"]["tone"] == "warm"
+        assert len(context["recent_social_turns"]) == rev * 2
+        assert "historical_excerpts" not in context and "live_memory" not in context
+        assert reply["session_revision"] == rev + 1 and reply["topic"] is None
+    turns = client.get(f"/profiles/{pid}/sessions/{sid}/turns").json()["items"]
+    assert turns[-1]["style"] == reply["style"]
+    client.patch(f"/profiles/{pid}/style", json={"revision": 1, "settings": {"enabled": False}}).raise_for_status()
+    assert ask(client, pid, message="hi").raise_for_status().json()["style"] is None
+    assert json.loads(model.requests[-1]["input"][0]["content"])["presentation_style"] is None
+
+
+def test_social_reply_cannot_invent_shared_history(configured):
+    client, pid, model = configured
+    sid = client.post(f"/profiles/{pid}/sessions", json={"title": "Test"}).json()["id"]
+    model.social_answer = "Of course, we went to York together."
+    model.verdict = "unsupported"
+    reply = ask(client, pid, message="Tell me a joke", session_id=sid, session_revision=0)
+    assert reply.status_code == 502 and "York" not in reply.text
+    assert model.verifications[-1]["answer"] == model.social_answer
+    assert client.get(f"/profiles/{pid}/sessions/{sid}/turns").json()["total"] == 0
+
+
+def test_greeting_with_historical_question_requires_sources(configured):
+    client, pid, model = configured
+    question = "Hey, did we finish studying Python?"
+    model.proposal = "We finished studying Python.", "study Python functions"
+    model.verdict = "unsupported"
+    assert ask(client, pid, message=question).status_code == 502
+    assert model.verifications[-1]["historical_excerpts"]
+    sid = client.post(f"/profiles/{pid}/sessions", json={"title": "Test"}).json()["id"]
+    model.verdict = "supported"
+    model.proposal = None
+    original = ask(client, pid, session_id=sid, session_revision=0).raise_for_status().json()
+    assert original["citations"]
+    thanks = ask(client, pid, message="thank you", session_id=sid, session_revision=1).raise_for_status().json()
+    assert thanks["status"] == "casual" and thanks["topic"] == original["topic"]
+    followup = ask(client, pid, message="Tell me more", session_id=sid, session_revision=2).raise_for_status().json()
+    assert followup["status"] == "answered" and followup["citations"]
+
+
+def new_session(client, pid):
+    return client.post(f"/profiles/{pid}/sessions", json={"title": "Social"}).json()["id"]
+
+
+@pytest.mark.parametrize("message", [
+    "heyy", "Hiii!", "hi, how r u", "how was your day?", "ok thanks", "thanks, that helps",
+    "good night echo", "lol", "haha 😂", "👋", "I'm bored, let's chat", "Hello Echo 👋 how are you doing?",
+    "salam, kya haal hai?", "السلام علیکم",
+])
+def test_everyday_social_messages_skip_history(configured, message):
+    client, pid, model = configured
+    reply = ask(client, pid, message=message).raise_for_status().json()
+    assert reply["status"] == "casual", message
+    assert reply["context"] == reply["citations"] == []
+    assert "historical_excerpts" not in json.loads(model.requests[-1]["input"][0]["content"])
+
+
+@pytest.mark.parametrize("message", [
+    "how are you? did we study python?", "thanks, what were our python plans?",
+    "lol what did Ali say about code?", "tell me a joke from our python chat",
+    "good morning! when will we study python", "👋 python plans?",
+])
+def test_social_words_do_not_hide_a_history_question(configured, message):
+    client, pid, model = configured
+    reply = ask(client, pid, message=message, min_score=0).raise_for_status().json()
+    assert reply["status"] == "answered" and reply["citations"], message
+    assert model.verifications[-1]["historical_excerpts"]
+
+
+@pytest.mark.parametrize("verdict", ["unsupported", "uncertain"])
+def test_unverified_social_follow_up_is_not_returned_or_saved(configured, verdict):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+    model.social_question = "Still thinking about our trip to York?"
+    model.verdict = verdict
+    reply = ask(client, pid, message="hi", session_id=sid, session_revision=0)
+    assert reply.status_code == 502 and "York" not in reply.text
+    assert model.verifications[-1]["follow_up_question"] == model.social_question
+    assert client.get(f"/profiles/{pid}/sessions/{sid}/turns").json()["total"] == 0
+
+
+@pytest.mark.parametrize("mode", ["cites_history", "cites_memory", "claims_no_evidence"])
+def test_social_reply_cannot_carry_sources(configured, mode):
+    client, pid, model = configured
+    model.social_extra = {
+        "cites_history": {"citations": [{"message_id": "made-up", "quote": "made up"}]},
+        "cites_memory": {"live_citations": [{"memory_id": "made-up", "quote": "made up"}]},
+        "claims_no_evidence": {"insufficient_evidence": True},
+    }[mode]
+    assert ask(client, pid, message="hi").status_code == 502
+
+
+def test_social_follow_up_is_spaced_and_not_repeated(configured):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+
+    def say(revision, **extra):
+        reply = ask(client, pid, message="hi", session_id=sid, session_revision=revision, **extra)
+        return reply.raise_for_status().json()["follow_up_question"]
+
+    model.social_question = "What sounds fun today?"
+    assert say(0) == model.social_question
+    assert say(1) is None
+    assert say(2) is None
+    assert say(3) is None  # The cooldown has passed, but this was already asked.
+    model.social_question = "Fancy a riddle?"
+    assert say(4, allow_follow_up=False) is None
+    assert say(5) == model.social_question
+
+
+def test_refused_social_turn_keeps_the_historical_topic(configured):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+    first = ask(client, pid, session_id=sid, session_revision=0).raise_for_status().json()
+    model.mode = "refuse"
+    refused = ask(client, pid, message="tell me a joke", session_id=sid, session_revision=1).raise_for_status().json()
+    assert refused["status"] == "refused" and refused["topic"] == first["topic"]
+
+
+def test_verifier_refusal_is_a_verification_failure_not_a_refused_greeting(configured):
+    client, pid, model = configured
+    model.verdict = "refuse"
+    reply = ask(client, pid, message="hi")
+    assert reply.status_code == 502 and "verify" in reply.text
+
+
+def test_remembering_a_social_message_saves_it_without_the_model(configured):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+    reply = ask(client, pid, message="I'm happy", remember=["I'm happy"], session_id=sid, session_revision=0)
+    assert reply.raise_for_status().json()["status"] == "memory_saved"
+    assert model.requests == []

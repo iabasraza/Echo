@@ -919,3 +919,29 @@ valid references and ignoring malformed ones. No hosted model request is made.
 
 Next: authentication/access controls, backup/deletion tooling, and deployment
 configuration. Keep the app on loopback until the remote-access controls exist.
+
+## Greetings and casual conversation
+
+`POST /chat` answers a purely social message (a greeting, check-in, thanks,
+farewell, mood, joke request or emoji) with `status: "casual"`. It needs no
+imported history or index. When the profile's reviewed style is enabled it is
+applied, and the settings used are stored with the turn.
+
+`app/casual.py` matches a fixed list of English, Roman Urdu and Urdu phrases. A
+message counts only if those phrases cover all of it, so "hi, when did we study
+Python?" still goes through retrieval and needs citations. Anything unrecognized
+takes the grounded path. "Yes", "sure" or "another one" count as social only right
+after a casual exchange.
+
+Casual generation receives the message, the style settings and the preceding
+casual turns. It receives no transcript excerpts, saved memories or profile
+details, and a reply carrying citations is rejected. A second model call checks
+the answer and follow-up for invented personal or historical claims; anything not
+`supported` returns `502` and saves nothing. Casual turns leave the session topic
+unchanged and follow the same follow-up spacing as grounded replies.
+
+That second check is a model judgement, not a guarantee. A local 4B model
+(Qwen3-4B-Instruct, 4-bit) rejected some invented memories but accepted others,
+for example one presenting a sister the user never mentioned. It has not been
+evaluated with a hosted OpenAI model. Style settings are prompt instructions and
+are not enforced on the output.

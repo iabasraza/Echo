@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, select, update
 
 from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
+from app.casual import social_turn
 from app.database import ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnStyle, new_id
 
 
@@ -164,6 +165,7 @@ class SessionContext:
     memories: list[LiveMemory]
     trimmed: bool
     cutoff: datetime | None
+    casual_history: list[dict]
 
 
 def load_context(database: Database, profile_id: str, session_id: str, revision: int, question: str | None) -> SessionContext:
@@ -192,8 +194,12 @@ def load_context(database: Database, profile_id: str, session_id: str, revision:
         questions = list(session.scalars(select(ChatTurn.follow_up_question).where(
             *visible, ChatTurn.follow_up_question.is_not(None),
         ).order_by(ChatTurn.sequence_number.desc()).limit(10)))
-        context = SessionContext(record, history, questions, [], trimmed, cutoff)
-        if question:
+        # Include complete consecutive social exchanges after the privacy cutoff.
+        start = len(turns)
+        while start >= 2 and turns[start - 1].status == "casual" and turns[start - 2].role == "user":
+            start -= 2
+        context = SessionContext(record, history, questions, [], trimmed, cutoff, history[start:])
+        if question and not social_turn(question, bool(context.casual_history)):
             context.memories = select_memories(session, profile_id, retrieval_query(question, context))
         return context
 
@@ -218,7 +224,8 @@ def retrieval_query(message: str, context: SessionContext | None) -> str:
 
 def persist_exchange(database: Database, profile_id: str, state: SessionContext, message: str,
                      result: dict, remember: list[str]) -> dict:
-    topic_query = state.record.topic_query if is_follow_up(message) else message
+    social = social_turn(message, bool(state.casual_history))
+    topic_query = state.record.topic_query if social or is_follow_up(message) else message
     topic = " ".join(dict.fromkeys(tokens(topic_query or "")))[:120] or state.record.topic
     revision = state.record.revision + 1
     with database.sessions.begin() as session:

@@ -1,5 +1,6 @@
 """Generate, inspect, and review derived records without editing source messages."""
 
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -40,6 +41,21 @@ class ArtifactDetail(ArtifactOutput):
 class ArtifactPage(BaseModel):
     items: list[ArtifactOutput]
     total: int
+    limit: int
+    offset: int
+
+
+class TimelineItem(ArtifactOutput):
+    conversation_title: str
+    # When the earliest source message was sent, not when the event happens.
+    mentioned_at: datetime | None
+    sources: list[MessageOutput]
+
+
+class TimelinePage(BaseModel):
+    items: list[TimelineItem]
+    total: int
+    undated_total: int
     limit: int
     offset: int
 
@@ -153,6 +169,48 @@ def list_artifacts(
         DerivedArtifact.conversation_id, DerivedArtifact.kind, DerivedArtifact.artifact_key,
     ).limit(limit).offset(offset)).all()
     return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/timeline", response_model=TimelinePage)
+def timeline(
+    profile_id: str, session: SessionDependency,
+    limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
+):
+    """Events that were not rejected, oldest mention first; undated ones come last."""
+    require_profile(session, profile_id)
+    rows = session.execute(select(DerivedArtifact, Conversation.title).join(Conversation).where(
+        Conversation.profile_id == profile_id,
+        DerivedArtifact.kind == "event", DerivedArtifact.status != "rejected",
+    )).all()
+    # Sorting needs only these columns; message text is loaded for the returned page alone.
+    positions = {key: (sequence, timestamp) for key, sequence, timestamp in session.execute(
+        select(Message.id, Message.sequence_number, Message.timestamp)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(Conversation.profile_id == profile_id),
+    )}
+    entries = []
+    for artifact, title in rows:
+        ids = artifact.source_message_ids
+        mentioned_at = min((positions[key][1] for key in ids if positions[key][1]), default=None)
+        order = (mentioned_at is None, mentioned_at or datetime.min, title,
+                 artifact.conversation_id, min(positions[key][0] for key in ids))
+        entries.append((order, artifact, title, mentioned_at))
+    entries.sort(key=lambda entry: entry[0])
+    page = entries[offset:offset + limit]
+    messages = {message.id: message for message in session.scalars(select(Message).where(
+        Message.id.in_({key for _, artifact, *_ in page for key in artifact.source_message_ids}),
+    ))}
+    return {
+        "items": [{
+            **ArtifactOutput.model_validate(artifact).model_dump(),
+            "conversation_title": title, "mentioned_at": mentioned_at,
+            "sources": sorted((messages[key] for key in artifact.source_message_ids),
+                              key=lambda message: message.sequence_number),
+        } for _, artifact, title, mentioned_at in page],
+        "total": len(entries),
+        "undated_total": sum(entry[3] is None for entry in entries),
+        "limit": limit, "offset": offset,
+    }
 
 
 @router.get("/{artifact_id}", response_model=ArtifactDetail)

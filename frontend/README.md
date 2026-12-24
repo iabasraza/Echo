@@ -165,6 +165,13 @@ No hosted model was called.
 and reproducible local/remote operation before exposing the app beyond loopback.
 
 
+## Event timeline
+
+The **Timeline** tab lists possible events from every imported conversation in
+the order they were mentioned, with undated ones under **Date unknown**. Open
+**Source message** to check an item. Generate records and review them under
+**Review**; rejected events disappear from the timeline.
+
 ## Undated speaker-labelled text
 
 The import form now offers **WhatsApp export (dated)** and **Speaker-labelled

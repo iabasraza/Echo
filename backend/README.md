@@ -304,14 +304,28 @@ existing profiles and conversations are retained.
   message bodies are not resolved or automatically linked to participants.
 - **Topics:** up to five candidate keywords per conversation, ranked by the
   number of messages using a term after English stopword filtering.
-- **Events:** messages containing English cues such as meeting, appointment,
-  exam, flight or trip. The excerpt includes the matched cue. A mention may
+- **Events:** messages containing whole-word cues such as meeting, appointment,
+  exam, flight or trip (singular or plural), plus some Roman Urdu and Urdu
+  equivalents such as `mulaqat`, `shaadi` or `امتحان`. The excerpt includes the
+  matched cue. A mention may
   describe a proposal, denial, past event or hypothetical situation; no event
   occurrence or calendar date is inferred.
 
-The method is labelled `extractive-rules-v1`. These rules are inspectable and
-reproducible; language-specific extraction and model-written summaries remain
-future work. System-only conversations produce no artifacts.
+The method is labelled `extractive-rules-v2`. These rules are inspectable and
+reproducible; phrasing outside the cue list is missed, and model-written
+summaries remain future work. System-only conversations produce no artifacts.
+Run generation again to apply new cues to already imported conversations.
+
+### Event timeline
+
+`GET /profiles/{profile_id}/artifacts/timeline` lists event records from all of
+a profile's conversations, with `limit` (1–200) and `offset`. Rejected events are
+left out. Each item carries its conversation title, linked source messages and
+`mentioned_at`, the earliest source message time. That is when the event was
+mentioned, not when it happens: "exam tomorrow" is not turned into a date.
+Events are ordered by `mentioned_at`; those from undated transcripts come last
+with `mentioned_at: null`, and `undated_total` counts them. The timeline is
+read-only and is not used as chat evidence.
 
 ### Review rules and provenance
 

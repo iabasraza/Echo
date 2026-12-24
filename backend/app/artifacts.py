@@ -8,7 +8,7 @@ from hashlib import sha256
 from app.database import Message
 
 
-METHOD = "extractive-rules-v1"
+METHOD = "extractive-rules-v2"
 SEGMENT_SIZE = 20
 STOPWORDS = set("""
 a an the and or but if in on at to for from of with by is are was were be been
@@ -19,7 +19,13 @@ where how why who which lets let today tomorrow yesterday tonight then now
 please thanks thank okay ok hi hello going get got want need like think know
 say said see come good time before after together start let's
 """.split())
-EVENT_WORDS = re.compile(r"\b(?:meet(?:ing)?|appointment|birthday|wedding|exam|flight|trip|conference|interview|deadline)\b", re.IGNORECASE)
+# English (with plurals), Roman Urdu and Urdu. Whole words only; matches stay uncertain.
+EVENT_WORDS = re.compile(r"\b(?:" + "|".join((
+    r"meet(?:ings?)?", r"appointments?", r"birthdays?", r"weddings?", r"exams?", r"flights?",
+    r"trips?", r"conferences?", r"interviews?", r"deadlines?",
+    "mulaqat", "mulaqaat", "salgirah", "shadi", "shaadi", "imtihan", "imtehan", "parwaz", "parwaaz",
+    "ملاقات", "سالگرہ", "شادی", "امتحان", "پرواز", "انٹرویو",
+)) + r")\b", re.IGNORECASE)
 
 
 @dataclass
@@ -29,6 +35,10 @@ class Candidate:
     content: str
     source_ids: list[str]
     uncertain: bool
+
+
+# Arabic yeh and kaf are common in typed Urdu. One-to-one, so match positions still fit.
+URDU_LETTERS = str.maketrans("يك", "یک")
 
 
 def usable(message: Message) -> bool:
@@ -85,7 +95,7 @@ def candidates(messages: list[Message]) -> list[Candidate]:
             continue
         for word in set(tokens(message.text)):
             terms[word].append(message.id)
-        event = EVENT_WORDS.search(message.text)
+        event = EVENT_WORDS.search(message.text.translate(URDU_LETTERS))
         if event:
             output.append(Candidate("event", message.id, excerpt(message, max(0, event.start() - 100)), [message.id], True))
     for speaker, ids in sorted(speakers.items()):

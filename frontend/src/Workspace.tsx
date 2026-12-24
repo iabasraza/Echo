@@ -5,6 +5,7 @@ import type { Profile, Session, Turn, Citation } from "./api";
 import Tools from "./Tools";
 import StylePanel from "./StylePanel";
 import ArtifactPanel from "./ArtifactPanel";
+import TimelinePanel from "./TimelinePanel";
 
 export default function Workspace({
   profile,
@@ -24,7 +25,13 @@ export default function Workspace({
   const [message, setMessage] = useState("");
   const [remember, setRemember] = useState(false);
   const [tab, setTab] = useState<
-    "sources" | "history" | "memory" | "import" | "style" | "review"
+    | "sources"
+    | "history"
+    | "memory"
+    | "import"
+    | "style"
+    | "review"
+    | "timeline"
   >("sources");
   const [citations, setCitations] = useState<Citation[]>([]);
   const [refresh, setRefresh] = useState(0);
@@ -312,6 +319,7 @@ export default function Workspace({
                 "import",
                 "style",
                 "review",
+                "timeline",
               ] as const
             ).map((item) => (
               <button
@@ -364,6 +372,8 @@ export default function Workspace({
               </>
             ) : tab === "style" ? (
               <StylePanel base={base} onBusy={setReviewBusy} />
+            ) : tab === "timeline" ? (
+              <TimelinePanel base={base} />
             ) : tab === "review" ? (
               <ArtifactPanel base={base} onBusy={setReviewBusy} />
             ) : (

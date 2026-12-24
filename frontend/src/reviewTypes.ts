@@ -61,3 +61,12 @@ export interface ArtifactDetail extends Artifact {
   sources: Message[];
   generated_sources: Message[];
 }
+export interface TimelineEvent extends Pick<
+  Artifact,
+  "id" | "status" | "uncertain" | "content"
+> {
+  conversation_title: string;
+  /** When the source message was sent, not when the event happens. */
+  mentioned_at: string | null;
+  sources: Pick<Message, "id" | "speaker" | "text">[];
+}

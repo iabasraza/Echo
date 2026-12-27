@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy import select
 
 from app.api import SearchHit, SessionDependency, require_profile
-from app.casual import social_turn
+from app.casual import personal_claim, social_intent
 from app.database import Conversation, DerivedArtifact
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelAnswer, ModelRefused, SupportVerdict
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
@@ -98,23 +98,36 @@ class ChatService:
             return persist_exchange(self.retrieval.database, body.profile_id, state, body.message, result, body.remember)
         return result
 
-    def casual_reply(self, body: ChatInput, state: SessionContext | None, base: dict) -> dict:
+    def casual_reply(self, body: ChatInput, state: SessionContext | None, base: dict, intent: str) -> dict:
         with self.retrieval.database.sessions() as session:
             style = applied_style(session, body.profile_id)
-        allowed = may_ask(body, state)
+        allowed = intent != "close" and may_ask(body, state)
         context = {
-            "message": body.message,
+            "message": body.message, "intent": intent,
             "recent_social_turns": state.casual_history[-4:] if state else [],
             "presentation_style": style["settings"] if style else None,
             "follow_up_allowed": allowed,
         }
+        instructions = CASUAL
+        language = style["settings"]["language"] if style else None
+        if language == "roman_urdu":
+            instructions += "\nSirf Roman Urdu mein jawab dein. Seedhi, rozmarra ki zubaan istemaal karein."
+            if intent == "close":
+                instructions += " For thanks use a reply like 'koi baat nahi!' For goodbyes try 'apna khayal rakhna.'"
+            elif intent == "listen":
+                instructions += " For a low mood, try 'araam se batao, koi jaldi nahi.'"
+        elif language == "english_urdu_mix":
+            instructions += "\nMix everyday English with Roman Urdu naturally in the same reply."
+            if intent == "listen":
+                instructions += " For stress, try 'Take your time, araam se baat karte hain.'"
         try:
-            draft = ModelAnswer.model_validate(self.provider.generate(CASUAL, json.dumps(context, ensure_ascii=False)))
+            draft = ModelAnswer.model_validate(self.provider.generate(instructions, json.dumps(context, ensure_ascii=False)))
             if draft.citations or draft.live_citations or draft.insufficient_evidence:
                 raise LLMError(502, "The model did not return a valid social reply.")
             earlier = [body.message] + (state.questions if state else []) + [
                 turn["content"] for turn in context["recent_social_turns"] if turn["role"] == "assistant"]
-            follow_up = new_question(draft.follow_up_question, earlier) if allowed else None
+            inline_question = "?" in draft.answer or "؟" in draft.answer
+            follow_up = new_question(draft.follow_up_question, earlier) if allowed and not inline_question else None
             review = {"message": body.message, "recent_social_turns": context["recent_social_turns"],
                       "answer": draft.answer, "follow_up_question": follow_up}
         except ModelRefused:
@@ -125,7 +138,7 @@ class ChatService:
             verdict = SupportVerdict.model_validate(self.provider.verify(CASUAL_VERIFY, json.dumps(review, ensure_ascii=False)))
         except (ModelRefused, ValidationError) as error:
             raise LLMError(502, "Could not verify the social reply.") from error
-        if verdict.verdict != "supported":
+        if verdict.verdict != "supported" or personal_claim(draft.answer) or personal_claim(follow_up or ""):
             raise LLMError(502, "The social reply contained an unverified claim. No answer was saved.")
         return {**base, "answer": draft.answer, "status": "casual", "style": style,
                 "model": self.provider.model, "follow_up_question": follow_up}
@@ -137,8 +150,9 @@ class ChatService:
                 "live_memory_context": [], "follow_up_question": None, "retrieval_query": query, "style": None}
         if body.remember:
             return {**base, "answer": "I've saved the information you explicitly asked me to remember as live memory.", "status": "memory_saved"}
-        if social_turn(body.message, bool(state and state.casual_history)):
-            return self.casual_reply(body, state, base)
+        intent = state.intent if state else social_intent(body.message, [])
+        if intent:
+            return self.casual_reply(body, state, base, intent)
         # New sessions can use live memory before any historical transcript is imported.
         with self.retrieval.database.sessions() as session:
             has_history = session.scalar(select(Conversation.id).where(Conversation.profile_id == body.profile_id).limit(1)) is not None

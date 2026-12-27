@@ -459,3 +459,132 @@ def test_remembering_a_social_message_saves_it_without_the_model(configured):
     reply = ask(client, pid, message="I'm happy", remember=["I'm happy"], session_id=sid, session_revision=0)
     assert reply.raise_for_status().json()["status"] == "memory_saved"
     assert model.requests == []
+
+
+@pytest.mark.parametrize("message", [
+    "Hey, I'm feeling a bit overwhelmed today", "I just need to vent",
+    "Can we talk about space exploration?", "yaar, aaj mood off hai",
+    "I'm feeling thora stressed today", "aaj bohat thak gaya hoon",
+    "کیا حال ہے؟ آج دل اداس ہے", "chalo cricket ki baat karte hain",
+])
+def test_conversation_without_imports(configured, message):
+    client, _, model = configured
+    pid = client.post("/profiles", json={"name": "Empty"}).json()["id"]
+    result = ask(client, pid, message=message).raise_for_status().json()
+    assert result["status"] == "casual"
+    assert not result["context"] and not result["live_memory_context"]
+    assert "historical_excerpts" not in model.verifications[-1]
+
+
+@pytest.mark.parametrize("message", [
+    "Can we talk about our Python plans?", "I'm feeling sad, what did Ali say?",
+    "yaar, aaj mood off hai, kal kya hua tha?", "chalo cricket ki baat karte hain, who won last time?",
+    "Let's change the subject. Did we learn Python?", "آج دل اداس ہے، علی نے کیا کہا؟",
+])
+def test_mixed_conversation_stays_grounded(configured, message):
+    client, pid, model = configured
+    reply = ask(client, pid, message=message, min_score=0).raise_for_status().json()
+    assert reply["citations"] and model.verifications[-1]["historical_excerpts"]
+
+
+@pytest.mark.parametrize("claim", [
+    "Your cat still hates Mondays more than you do!", "Back for another round like last week?",
+    "Say hello to your sister Amna.", "I remember you love cricket.",
+    "We went to York together.", "Tumhari behen kaisi hai?", "مجھے یاد ہے ہم کراچی گئے تھے۔",
+])
+def test_social_claim_guard_even_when_verifier_approves(configured, claim):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+    model.social_answer = claim
+    response = ask(client, pid, message="hi", session_id=sid, session_revision=0)
+    assert response.status_code == 502 and claim not in response.text
+    assert client.get(f"/profiles/{pid}/sessions/{sid}/turns").json()["total"] == 0
+
+
+def test_social_question_guard_even_when_verifier_approves(configured):
+    client, pid, model = configured
+    model.social_question = "How did your interview go?"
+    assert ask(client, pid, message="hey").status_code == 502
+
+
+def test_switching_social_topics_and_resuming_history(configured):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+
+    def say(rev, text):
+        return ask(client, pid, message=text, session_id=sid, session_revision=rev,
+                   min_score=0).raise_for_status().json()
+
+    original = say(0, "What were our Python plans?")
+    assert say(1, "I'm tired")["status"] == "casual"
+    assert say(2, "Let's talk about astronomy")["status"] == "casual"
+    assert json.loads(model.requests[-1]["input"][0]["content"])["recent_social_turns"] == []
+    for rev, text in enumerate(["Tell me more", "aur batao"], 3):
+        result = say(rev, text)
+        assert result["status"] == "casual" and result["topic"] == original["topic"]
+        assert result["retrieval_query"] == text
+        turns = model.verifications[-1]["recent_social_turns"]
+        assert turns[0]["content"] == "Let's talk about astronomy"
+    resumed = say(5, "What did Ali say about Python?")
+    assert resumed["citations"]
+    assert "Python" in say(6, "phir kya hua?")["retrieval_query"]
+
+
+@pytest.mark.parametrize("text", ["ok thanks", "good night!", "Allah hafiz", "خدا حافظ"])
+def test_closings_do_not_restart_conversation(configured, text):
+    client, pid, model = configured
+    model.social_question = "Want another joke?"
+    result = ask(client, pid, message=text).raise_for_status().json()
+    assert result["status"] == "casual" and result["follow_up_question"] is None
+    assert json.loads(model.requests[-1]["input"][0]["content"])["follow_up_allowed"] is False
+
+
+@pytest.mark.parametrize(("question", "choice"), [
+    ("Would you like jazz or blues?", "Jazz!"),
+    ("Chai ya coffee?", "coffee"),
+    ("چائے یا کافی؟", "کافی"),
+])
+def test_choice_from_last_social_question_is_session_scoped(configured, question, choice):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+    model.social_question = question
+    ask(client, pid, message="hi", session_id=sid, session_revision=0).raise_for_status()
+    reply = ask(client, pid, message=choice, session_id=sid, session_revision=1).raise_for_status().json()
+    assert reply["status"] == "casual"
+    assert question in model.verifications[-1]["recent_social_turns"][-1]["content"]
+    assert ask(client, pid, message=choice, min_score=0).json()["citations"]
+
+
+def test_inline_question_does_not_get_a_second_question(configured):
+    client, pid, model = configured
+    model.social_answer = "I'm listening. What's on your mind?"
+    model.social_question = "Want to talk?"
+    result = ask(client, pid, message="Can I vent?").raise_for_status().json()
+    assert result["follow_up_question"] is None
+
+
+def test_mood_change_leaves_discussion_behind_for_subsequent_turns(configured):
+    client, pid, model = configured
+    sid = new_session(client, pid)
+    for rev, message in enumerate(["Let's talk about astronomy", "Tell me more", "yaar mood off hai", "haan"]):
+        reply = ask(client, pid, message=message, session_id=sid, session_revision=rev).raise_for_status().json()
+        assert reply["status"] == "casual"
+        if rev >= 2:
+            recent = model.verifications[-1]["recent_social_turns"]
+            assert len(recent) == (rev - 2) * 2
+            assert all("astronomy" not in t["content"] for t in recent)
+
+
+@pytest.mark.parametrize(("language", "guidance"), [
+    ("roman_urdu", "Sirf Roman Urdu"),
+    ("english_urdu_mix", "Mix everyday English"),
+])
+def test_reviewed_language_guidance_stays_out_of_verification(configured, language, guidance):
+    client, pid, model = configured
+    client.patch(f"/profiles/{pid}/style", json={
+        "revision": 0, "settings": {"enabled": True, "language": language},
+    }).raise_for_status()
+    reply = ask(client, pid, message="yaar mood off hai").raise_for_status().json()
+    assert reply["style"]["settings"]["language"] == language
+    assert guidance in model.requests[-1]["instructions"]
+    assert "presentation_style" not in model.verifications[-1]

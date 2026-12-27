@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select, update
 
 from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
-from app.casual import social_turn
+from app.casual import EXPAND, normalize, social_context
 from app.database import ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnStyle, new_id
 
 
@@ -166,6 +166,7 @@ class SessionContext:
     trimmed: bool
     cutoff: datetime | None
     casual_history: list[dict]
+    intent: str | None
 
 
 def load_context(database: Database, profile_id: str, session_id: str, revision: int, question: str | None) -> SessionContext:
@@ -198,8 +199,10 @@ def load_context(database: Database, profile_id: str, session_id: str, revision:
         start = len(turns)
         while start >= 2 and turns[start - 1].status == "casual" and turns[start - 2].role == "user":
             start -= 2
-        context = SessionContext(record, history, questions, [], trimmed, cutoff, history[start:])
-        if question and not social_turn(question, bool(context.casual_history)):
+        last_question = turns[-1].follow_up_question if start < len(turns) else None
+        intent, recent = social_context(question, history[start:], last_question)
+        context = SessionContext(record, history, questions, [], trimmed, cutoff, recent, intent)
+        if question and not intent:
             context.memories = select_memories(session, profile_id, retrieval_query(question, context))
         return context
 
@@ -209,23 +212,23 @@ def normalize_question(text: str) -> str:
 
 
 def is_follow_up(text: str) -> bool:
-    return bool(re.fullmatch(
-        r"(?:tell me more|go on|continue|why|how|and then|what happened next|what about (?:it|that|this)|where was it|when was it)[?.!\s]*",
+    return normalize(text) in EXPAND or bool(re.fullmatch(
+        r"(?:phir kya hua|پھر کیا ہوا|kab hua|کب ہوا|why|how|and then|what happened next|what about (?:it|that|this)|where was it|when was it)[?.!؟۔\s]*",
         text.strip(), re.IGNORECASE,
     ))
 
 
 def retrieval_query(message: str, context: SessionContext | None) -> str:
-    if context and context.record.topic_query and is_follow_up(message):
+    if context and not context.intent and context.record.topic_query and is_follow_up(message):
         available = 220 - len(message) - 3
-        return context.record.topic_query[:available] + " | " + message
+        if available > 0:
+            return context.record.topic_query[:available] + " | " + message
     return message
 
 
 def persist_exchange(database: Database, profile_id: str, state: SessionContext, message: str,
                      result: dict, remember: list[str]) -> dict:
-    social = social_turn(message, bool(state.casual_history))
-    topic_query = state.record.topic_query if social or is_follow_up(message) else message
+    topic_query = state.record.topic_query if state.intent or is_follow_up(message) else message
     topic = " ".join(dict.fromkeys(tokens(topic_query or "")))[:120] or state.record.topic
     revision = state.record.revision + 1
     with database.sessions.begin() as session:

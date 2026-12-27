@@ -941,21 +941,29 @@ farewell, mood, joke request or emoji) with `status: "casual"`. It needs no
 imported history or index. When the profile's reviewed style is enabled it is
 applied, and the settings used are stored with the turn.
 
-`app/casual.py` matches a fixed list of English, Roman Urdu and Urdu phrases. A
-message counts only if those phrases cover all of it, so "hi, when did we study
-Python?" still goes through retrieval and needs citations. Anything unrecognized
-takes the grounded path. "Yes", "sure" or "another one" count as social only right
-after a casual exchange.
+The router in `app/casual.py` recognizes complete English, Roman Urdu, Urdu
+and mixed-language messages, including requests to vent and invitations to
+discuss selected general subjects. Unrecognized messages and mixed questions
+such as "hi, when did we study Python?" still require evidence.
 
-Casual generation receives the message, the style settings and the preceding
-casual turns. It receives no transcript excerpts, saved memories or profile
-details, and a reply carrying citations is rejected. A second model call checks
-the answer and follow-up for invented personal or historical claims; anything not
-`supported` returns `502` and saves nothing. Casual turns leave the session topic
-unchanged and follow the same follow-up spacing as grounded replies.
+In a session, "tell me more" or "aur batao" can continue a social exchange.
+A single-word choice such as "coffee" can answer Echo's last stored social
+question ("chai ya coffee?"). Client-supplied recent turns cannot enable this.
+Switching subjects starts fresh. A mood change after a general discussion
+drops that discussion from social context. Thanks and farewells close the
+exchange and suppress the separate follow-up question. The historical topic
+remains available for later grounded follow-ups such as "phir kya hua?".
 
-That second check is a model judgement, not a guarantee. A local 4B model
-(Qwen3-4B-Instruct, 4-bit) rejected some invented memories but accepted others,
-for example one presenting a sister the user never mentioned. It has not been
-evaluated with a hosted OpenAI model. Style settings are prompt instructions and
-are not enforced on the output.
+Casual generation receives the message, intent, reviewed style and up to two
+recent social exchanges. It gets no transcript excerpts or saved memories.
+Replies carrying citations are rejected. A second model call reviews the answer
+and follow-up. A separate phrase check blocks common unsupported claims about
+shared events, relatives, pets and other personal details even if the model
+approves them. Failed validation returns HTTP 502 and saves no exchange.
+
+Both checks have limits. The phrase check can reject harmless wording and miss
+paraphrases. The model can still invent details, ignore style or put questions
+inside its answer. Casual replies are not a source of verified facts.
+
+Run `python -m pytest -q tests/test_chat.py` for endpoint coverage. The optional
+MLX test uses `ECHO_TEST_MLX_MODEL` and checks negation in historical evidence.

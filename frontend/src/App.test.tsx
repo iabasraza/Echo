@@ -69,6 +69,7 @@ const fetchMock = vi.fn(
       memories = [{ ...memories[0], active: false }];
       data = memories[0];
     } else if (path.includes("/messages?")) data = { items: [], total: 0 };
+    else if (path.endsWith("/persona")) data = null;
     else if (path.endsWith("/conversations")) data = [];
     else if (path.endsWith("/imports")) {
       data = { id: "import1" };
@@ -251,9 +252,32 @@ test("unlocks a protected workspace with an in-memory bearer token", async () =>
     render(<App />);
     await userEvent.type(await screen.findByLabelText("API token"), "test-key");
     await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
-    expect(await screen.findByLabelText("Create a profile")).toBeInTheDocument();
+    expect(
+      await screen.findByLabelText("Create a profile"),
+    ).toBeInTheDocument();
     expect(JSON.stringify(localStorage)).not.toContain("test-key");
   } finally {
     setAccessToken("");
   }
+});
+
+test("chat identifies simulated replies and links to persona setup", async () => {
+  turns = [
+    {
+      id: "a1",
+      role: "assistant",
+      content: "hey",
+      status: "casual",
+      persona: { revision: 1 },
+      citations: [],
+      live_citations: [],
+    },
+  ];
+  const user = await openChat();
+  expect(await screen.findByText("ECHO · AI SIMULATION")).toBeVisible();
+  expect(screen.getByText(/Chats are saved locally/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Persona" }));
+  expect(
+    await screen.findByText(/Import a transcript with two participants/),
+  ).toBeVisible();
 });

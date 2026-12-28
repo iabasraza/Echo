@@ -10,6 +10,7 @@ from app.chat import ChatService, router as chat_router
 from app.database import Database
 from app.llm import LLMProvider, LLMSettings, OpenAIProvider
 from app.observability import RequestLoggingMiddleware, configure_request_logging
+from app.persona_api import router as persona_router
 from app.retrieval import EmbeddingProvider, RetrievalService
 from app.security import ApiTokenMiddleware, load_api_token
 from app.sessions import router as session_router
@@ -40,7 +41,7 @@ def create_app(
         finally:
             database.engine.dispose()
 
-    application = FastAPI(title="Echo API", version="0.10.0", lifespan=lifespan)
+    application = FastAPI(title="Echo API", version="0.11.0", lifespan=lifespan)
     application.add_middleware(ApiTokenMiddleware, api_token=resolved_token)
     application.add_middleware(RequestLoggingMiddleware)
     application.include_router(router)
@@ -48,6 +49,7 @@ def create_app(
     application.include_router(chat_router)
     application.include_router(session_router)
     application.include_router(style_router)
+    application.include_router(persona_router)
 
     @application.exception_handler(Exception)
     async def unexpected_error(request: Request, _error: Exception):

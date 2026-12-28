@@ -1,9 +1,10 @@
-## Echo
+# Echo
 
-
-Echo is a conversational AI project being built step by step. Its goal is to
-answer questions using imported conversation history and apply a configurable
-conversational style through retrieval-augmented generation (RAG).
+Upload a conversation and choose whose replies Echo should model. Echo is an AI
+simulation. The [development plan](DEVELOPMENT_PLAN.md) tracks eight phases
+from personality review to deployment, including a fictional present, dynamic
+moods and temporary chat. **The current browser still saves every chat exchange.**
+Saving individual facts for future chats is a separate choice.
 
 **Current stage:** a local React workspace connected to a working FastAPI backend.
 The backend parses WhatsApp exports and explicit undated speaker-labelled text,
@@ -32,10 +33,11 @@ remains pending.
 | Grounded AI replies | Implemented; provider tested with mocks | Responses API adapter, bounded evidence/history, exact-quote citation checks, uncertainty and provider failure handling |
 | Conversation continuity | Implemented; model behavior mocked | Persistent sessions/turns, topic-aware short follow-ups, question cooldown, explicit live memory and retraction |
 | Style profiles | Implemented; generation mocked | Speaker-scoped statistics, reviewed settings, prompt integration, turn snapshots, local diagnostics |
+| Conversation persona | Phase 8 complete | Review nine conversation habits with examples and separately approve personal forms of address |
 | Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
-The latest verified suites have **173 backend tests and 21 frontend tests passing**.
+See [Tests](#tests) for the current verification commands.
 The frontend suite covers explicit saves, source display, retraction, provider
 errors, conflict refresh, file-to-JSON import, browsing queries, and API errors/paging.
 Undated tests cover explicit boundaries, unknown dates, empty source messages,
@@ -168,6 +170,25 @@ On first startup with an older SQLite database, Echo creates a local
 transactionally. Historical records, constraints, indexes, and triggers are
 preserved; failure rolls back the upgrade. Backups contain private data and remain
 under the same Git-ignored directory. Fresh databases need no migration backup.
+
+### Set up a conversation persona
+
+1. Import a conversation, then open **Persona**. Choose the transcript, **I am**
+   and **Model replies from**. The order matters.
+2. Select **Preview habits** to inspect consecutive replies and examples locally.
+   Expand the matches for greetings, comfort, disagreement, language switching
+   and topic openings. A match is a clue, especially in group chats where the
+   intended recipient may be unclear.
+3. Edit the estimates. Set optional patterns to **No preference** to leave them
+   out. To use a possible nickname or tone cue, approve it separately. Both
+   default to **Do not use** and stay out of **Use suggested habits**.
+4. Check **Enable persona for future replies** and click **Save reviewed persona**.
+   The choice applies to this profile. Changing speakers requires a new preview.
+   Saved Style settings take precedence where the two overlap.
+
+The preview needs neither an index nor a model. Historical chat still searches
+the entire profile. Use separate profiles for archives that must stay separate.
+See [persona analysis](backend/README.md#conversation-persona) for details.
 
 ### Review style and derived records
 
@@ -567,6 +588,9 @@ the parser refuses to overwrite files.
 | GET | `/profiles/{profile_id}/sessions/{session_id}/turns` | Browse saved turns with pagination |
 | GET | `/profiles/{profile_id}/live-memories` | Browse user-stated memories, optionally filtered by `active` |
 | PATCH | `/profiles/{profile_id}/live-memories/{memory_id}` | Retract or reactivate a live memory |
+| GET | `/profiles/{profile_id}/persona/speakers` | List speaker labels for a selected `conversation_id` |
+| POST | `/profiles/{profile_id}/persona/preview` | Inspect a local draft based on replies between two participants |
+| GET / PUT | `/profiles/{profile_id}/persona` | Read or replace the reviewed persona with a revision check |
 | GET / PATCH | `/profiles/{profile_id}/style` | Inspect or update reviewed style settings using revisions |
 | POST | `/profiles/{profile_id}/style/analyze` | Measure a selected speaker, optionally scoped by `conversation_id` |
 | POST | `/profiles/{profile_id}/style/evaluate` | Compare supplied text with saved settings and baseline metrics |
@@ -631,6 +655,10 @@ Echo/
 │   │   ├── chat.py              # Prompt context and citation validation
 │   │   ├── llm.py               # Provider interface, OpenAI adapter, settings
 │   │   ├── sessions.py          # Persistent turns, live memory, topic/revision handling
+│   │   ├── persona.py           # Paired replies and response habits
+│   │   ├── persona_patterns.py  # Local observations and candidate cues
+│   │   ├── persona_api.py       # Profile-scoped preview and review
+│   │   ├── voice.py             # Shared generation preferences
 │   │   ├── style.py             # Writing statistics, settings, and local comparison
 │   │   ├── prompts/             # Grounding instructions
 │   │   ├── database.py          # SQLAlchemy schema and SQLite connections
@@ -648,6 +676,8 @@ Echo/
 │   ├── src/App.tsx              # Profile selection and creation
 │   ├── src/Workspace.tsx        # Sessions, chat, and source quotes
 │   ├── src/Tools.tsx            # File import, transcript browsing, live memory
+│   ├── src/PersonaPanel.tsx     # Participant selection, preview and review
+│   ├── src/PersonaPatterns.tsx  # Pattern evidence and cue approvals
 │   ├── src/StylePanel.tsx       # Analysis, reviewed settings, local diagnostics
 │   ├── src/ArtifactPanel.tsx    # Source inspection, generation, record review
 │   ├── src/reviewTypes.ts       # Typed style/artifact API contracts
@@ -656,17 +686,16 @@ Echo/
 │   ├── src/*.test.*             # UI and API-client regression tests
 │   ├── vite.config.ts          # Local API proxy and test setup
 │   └── README.md               # Frontend setup and learning guide
-├── echo_project_handoff.md      # Design and development roadmap
+├── DEVELOPMENT_PLAN.md          # Active roadmap, Phases 8-15
+├── echo_project_handoff.md      # Original engineering milestones
 └── README.md
 ```
 
 ## Current limits and next steps
 
-- The React workspace now includes style and derived-record review panels.
-  **Next: authentication/access controls and backup/deletion tooling**,
-  followed by deployment configuration. Request logging and automated CI checks
-  are implemented; public/remote deployment is still pending.
-  Hosted-model evaluation remains pending until credentials are configured locally.
+- Phase 8 is complete. Phase 9 will unify the conversation engine. It still
+  separates recognized social messages from evidence-based questions. Open-ended
+  simulation and hosted-model evaluation remain planned.
 - Semantic results rank similarity; scores are not evidence that an answer is
   true. `min_score` can suppress weak matches but cannot reliably detect every
   question without an answer. Validate retrieval on your own examples before RAG.
@@ -683,11 +712,11 @@ Echo/
   header-shaped text may need additional handling.
 - Duplicate detection covers whole transcripts, ignoring BOM and newline-style
   differences. Partially overlapping exports are not deduplicated.
-- This is a local development app. Authentication is not implemented; keep
-  it bound to `127.0.0.1` until access controls are added.
+- Keep the app on `127.0.0.1` for local development. Optional bearer authentication
+  is available. Remote deployment is pending.
 - Keep private transcripts, generated exports, databases, credentials, and virtual
   environments out of Git. Store private data under `backend/data/profiles/`,
   which is ignored by Git.
 
 See the [backend walkthrough](backend/README.md) for step-by-step examples and
-the [project handoff](echo_project_handoff.md) for the full planned architecture.
+the [project handoff](echo_project_handoff.md) for the original architecture.

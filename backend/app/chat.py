@@ -9,12 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy import select
 
 from app.api import SearchHit, SessionDependency, require_profile
-from app.casual import personal_claim, social_intent
+from app.casual import personal_claim, social_intent, without_trailing_question
 from app.database import Conversation, DerivedArtifact
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelAnswer, ModelRefused, SupportVerdict
+from app.persona import AppliedPersona
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
 from app.sessions import MemoryOutput, SessionContext, is_follow_up, load_context, normalize_question, persist_exchange, retrieval_query
-from app.style import AppliedStyle, applied_style
+from app.style import AppliedStyle
+from app.voice import Voice
 
 
 router = APIRouter(tags=["Grounded chat"])
@@ -72,6 +74,7 @@ class ChatOutput(BaseModel):
     saved_memory_ids: list[str] = Field(default_factory=list)
     retrieval_query: str
     style: AppliedStyle | None = None
+    persona: AppliedPersona | None = None
 
 
 def may_ask(body: ChatInput, state: SessionContext | None) -> bool:
@@ -100,36 +103,26 @@ class ChatService:
 
     def casual_reply(self, body: ChatInput, state: SessionContext | None, base: dict, intent: str) -> dict:
         with self.retrieval.database.sessions() as session:
-            style = applied_style(session, body.profile_id)
+            voice = Voice.load(session, body.profile_id, intent=intent)
         allowed = intent != "close" and may_ask(body, state)
         context = {
             "message": body.message, "intent": intent,
             "recent_social_turns": state.casual_history[-4:] if state else [],
-            "presentation_style": style["settings"] if style else None,
+            **voice.context(),
             "follow_up_allowed": allowed,
         }
-        instructions = CASUAL
-        language = style["settings"]["language"] if style else None
-        if language == "roman_urdu":
-            instructions += "\nSirf Roman Urdu mein jawab dein. Seedhi, rozmarra ki zubaan istemaal karein."
-            if intent == "close":
-                instructions += " For thanks use a reply like 'koi baat nahi!' For goodbyes try 'apna khayal rakhna.'"
-            elif intent == "listen":
-                instructions += " For a low mood, try 'araam se batao, koi jaldi nahi.'"
-        elif language == "english_urdu_mix":
-            instructions += "\nMix everyday English with Roman Urdu naturally in the same reply."
-            if intent == "listen":
-                instructions += " For stress, try 'Take your time, araam se baat karte hain.'"
+        instructions = voice.instructions(CASUAL, allow_follow_up=allowed, intent=intent)
         try:
             draft = ModelAnswer.model_validate(self.provider.generate(instructions, json.dumps(context, ensure_ascii=False)))
             if draft.citations or draft.live_citations or draft.insufficient_evidence:
                 raise LLMError(502, "The model did not return a valid social reply.")
             earlier = [body.message] + (state.questions if state else []) + [
                 turn["content"] for turn in context["recent_social_turns"] if turn["role"] == "assistant"]
-            inline_question = "?" in draft.answer or "؟" in draft.answer
+            text = draft.answer if allowed else without_trailing_question(draft.answer)
+            inline_question = "?" in text or "؟" in text
             follow_up = new_question(draft.follow_up_question, earlier) if allowed and not inline_question else None
             review = {"message": body.message, "recent_social_turns": context["recent_social_turns"],
-                      "answer": draft.answer, "follow_up_question": follow_up}
+                      "answer": text, "follow_up_question": follow_up}
         except ModelRefused:
             return {**base, "answer": "I can't help with that request.", "status": "refused", "model": self.provider.model}
         except ValidationError as error:
@@ -140,7 +133,7 @@ class ChatService:
             raise LLMError(502, "Could not verify the social reply.") from error
         if verdict.verdict != "supported" or personal_claim(draft.answer) or personal_claim(follow_up or ""):
             raise LLMError(502, "The social reply contained an unverified claim. No answer was saved.")
-        return {**base, "answer": draft.answer, "status": "casual", "style": style,
+        return {**base, "answer": text, "status": "casual", "style": voice.style, "persona": voice.persona,
                 "model": self.provider.model, "follow_up_question": follow_up}
 
     def generate_reply(self, body: ChatInput, state: SessionContext | None) -> dict:
@@ -205,7 +198,7 @@ class ChatService:
                         break
         output["summary_ids"] = [hint["id"] for hint in hints]
         with self.retrieval.database.sessions() as session:
-            output["style"] = applied_style(session, body.profile_id)
+            voice = Voice.load(session, body.profile_id)
         questions = state.questions if state else []
         follow_up_allowed = may_ask(body, state)
         context = json.dumps({
@@ -215,10 +208,11 @@ class ChatService:
             "live_memory": [{"memory_id": memory.id, "text": memory.content, "source": "live",
                              "source_turn_id": memory.source_turn_id, "session_id": memory.session_id} for memory in memories],
             "follow_up_allowed": follow_up_allowed, "previous_follow_up_questions": questions,
-            "presentation_style": output["style"]["settings"] if output["style"] else None,
+            **voice.context(),
         }, ensure_ascii=False)
         try:
-            answer = ModelAnswer.model_validate(self.provider.generate(INSTRUCTIONS, context))
+            instructions = voice.instructions(INSTRUCTIONS, allow_follow_up=follow_up_allowed)
+            answer = ModelAnswer.model_validate(self.provider.generate(instructions, context))
         except ModelRefused:
             return {**output, "answer": "I can't help with that request.", "status": "refused", "model": self.provider.model, "style": None}
         except ValidationError as error:
@@ -252,6 +246,7 @@ class ChatService:
         if verdict.verdict != "supported":
             raise LLMError(502, "The cited evidence does not establish the generated reply. No answer was saved.")
         return {**output, "answer": answer.answer, "status": "answered", "citations": unique,
+                "style": voice.style, "persona": voice.persona,
                 "live_citations": live_unique, "follow_up_question": question}
 
 

@@ -192,3 +192,23 @@ class TurnStyle(Base):
     turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id"), primary_key=True)
     revision: Mapped[int]
     settings: Mapped[dict] = mapped_column(JSON)
+
+
+class ProfilePersona(Base):
+    """An explicitly reviewed pair of speakers and their conversation habits."""
+    __tablename__ = "profile_personas"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    user_speaker: Mapped[str]
+    target_speaker: Mapped[str]
+    revision: Mapped[int]
+    enabled: Mapped[bool]
+    habits: Mapped[dict] = mapped_column(JSON)
+
+
+class TurnPersona(Base):
+    """Snapshot of the reviewed settings used at generation time."""
+    __tablename__ = "turn_personas"
+    turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[int]
+    habits: Mapped[dict] = mapped_column(JSON)

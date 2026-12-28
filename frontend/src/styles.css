@@ -800,3 +800,14 @@ main {
   flex: 1;
   white-space: normal;
 }
+
+.persona-pattern select {
+  margin-top: 6px;
+}
+.persona-pattern .small,
+.persona-pattern details {
+  margin: 6px 0 0;
+}
+.persona-pattern summary {
+  line-height: 1.5;
+}

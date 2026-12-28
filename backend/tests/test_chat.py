@@ -588,3 +588,17 @@ def test_reviewed_language_guidance_stays_out_of_verification(configured, langua
     assert reply["style"]["settings"]["language"] == language
     assert guidance in model.requests[-1]["instructions"]
     assert "presentation_style" not in model.verifications[-1]
+
+
+@pytest.mark.parametrize(("answer", "expected"), [
+    ("Salaam Champ. How’s your day going?", "Salaam Champ."),
+    ("سلام۔ کیسے ہو؟", "سلام۔"),
+    ("I hear you!\nWant to talk?", "I hear you!"),
+    ("Why did the chicken cross the road? To get to the other side!", "Why did the chicken cross the road? To get to the other side!"),
+])
+def test_disallowed_trailing_social_question_is_removed_before_review(configured, answer, expected):
+    client, pid, model = configured
+    model.social_answer = answer
+    result = ask(client, pid, message="hi", allow_follow_up=False).raise_for_status().json()
+    assert result["answer"] == model.verifications[-1]["answer"] == expected
+    assert result["follow_up_question"] is None

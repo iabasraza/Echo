@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select, update
 from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
 from app.casual import EXPAND, normalize, social_context
-from app.database import ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnStyle, new_id
+from app.database import ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnPersona, TurnStyle, new_id
 
 
 from app.memory_search import index_memory, select_memories
@@ -91,6 +91,7 @@ class TurnOutput(BaseModel):
     model: str | None
     created_at: datetime
     style: dict | None = None
+    persona: dict | None = None
 
 
 class TurnPage(BaseModel):
@@ -108,9 +109,13 @@ def list_turns(profile_id: str, session_id: str, session: SessionDependency,
     items = session.scalars(select(ChatTurn).where(ChatTurn.session_id == session_id).order_by(
         ChatTurn.sequence_number,
     ).limit(limit).offset(offset)).all()
+    ids = [item.id for item in items]
     styles = {style.turn_id: {"revision": style.revision, "settings": style.settings}
-              for style in session.scalars(select(TurnStyle).where(TurnStyle.turn_id.in_([item.id for item in items])))}
-    rows = [{**TurnOutput.model_validate(item).model_dump(), "style": styles.get(item.id)} for item in items]
+              for style in session.scalars(select(TurnStyle).where(TurnStyle.turn_id.in_(ids)))}
+    personas = {item.turn_id: {"revision": item.revision, "habits": item.habits}
+                for item in session.scalars(select(TurnPersona).where(TurnPersona.turn_id.in_(ids)))}
+    rows = [{**TurnOutput.model_validate(item).model_dump(), "style": styles.get(item.id),
+             "persona": personas.get(item.id)} for item in items]
     return {"items": rows, "total": record.turn_count, "limit": limit, "offset": offset}
 
 
@@ -264,8 +269,11 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
             follow_up_question=result["follow_up_question"], model=result["model"],
         )
         session.add(assistant)
-        if result.get("style"):
+        if result.get("style") or result.get("persona"):
             session.flush()
+        if result.get("persona"):
+            session.add(TurnPersona(turn_id=assistant.id, **result["persona"]))
+        if result.get("style"):
             session.add(TurnStyle(turn_id=assistant.id, **result["style"]))
         saved_ids = []
         for fact in dict.fromkeys(remember):

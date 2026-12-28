@@ -101,7 +101,7 @@ export default function Tools({
       });
       setConversations(await api<Conversation[]>(`${base}/conversations`));
       setNotice(
-        "Transcript imported. Build the search index before asking about it.",
+        "Transcript imported. Open Persona to review reply habits. Build the search index before asking about past messages.",
       );
     });
   }

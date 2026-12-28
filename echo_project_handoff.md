@@ -1,5 +1,16 @@
 # Echo — Technical Project Handoff
 
+## Active roadmap
+
+Follow the [Echo development plan](DEVELOPMENT_PLAN.md) for Phases 8-15.
+Echo is evolving from answering questions about an archive to simulating a
+selected participant's conversational behavior. The archive remains the source
+for historical claims. A fictional present, temporary mood and optional chat
+retention are planned separately.
+
+The design and checklists below record the original engineering milestones.
+Their checkboxes are historical, not a current task list.
+
 ## 1. Project Overview
 
 **Echo** is a modular, memory-grounded conversational AI application. It imports conversation transcripts, converts them into structured records, indexes relevant content, and uses retrieved context to generate coherent responses.
@@ -289,7 +300,7 @@ Initial endpoints can remain minimal:
 
 Protect endpoints before exposing the application beyond localhost. Add authentication, request limits, and access controls before deployment.
 
-## 10. Development Roadmap
+## 10. Original engineering milestones
 
 ### Milestone 1 — Repository and environment
 - [ ] Confirm the repository structure

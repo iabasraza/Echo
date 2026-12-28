@@ -931,8 +931,7 @@ exception propagation, setup idempotence, concurrent requests, cancellation,
 non-HTTP passthrough, and redacted retrieval failures. Client tests cover displaying
 valid references and ignoring malformed ones. No hosted model request is made.
 
-Next: authentication/access controls, backup/deletion tooling, and deployment
-configuration. Keep the app on loopback until the remote-access controls exist.
+See the [active development plan](../DEVELOPMENT_PLAN.md) for next steps.
 
 ## Greetings and casual conversation
 
@@ -967,3 +966,90 @@ inside its answer. Casual replies are not a source of verified facts.
 
 Run `python -m pytest -q tests/test_chat.py` for endpoint coverage. The optional
 MLX test uses `ECHO_TEST_MLX_MODEL` and checks negation in historical evidence.
+
+## Conversation persona
+
+API 0.11 adds one optional, versioned persona per profile. Existing databases
+gain two tables at startup. No imported messages or saved settings are rewritten.
+The following paths are relative to `/profiles/{profile_id}/persona`.
+
+- `GET /speakers?conversation_id=...` lists labels from that import.
+- `POST /preview` accepts `conversation_id`, `user_speaker` and `target_speaker`.
+  It returns counts, up to three general examples, and one example for each
+  observed pattern or personal cue (240 characters per side, with source IDs).
+  It performs no writes, embedding or model calls.
+- `GET` on the base path returns the saved configuration or `null`.
+- `PUT` on the base path saves a complete reviewed configuration. Start at
+  revision 0. Later writes must supply the current revision. A stale write
+  returns 409. Save with `enabled` set to false to turn it off.
+
+Example PUT body for a fictional import (replace the ID and labels):
+
+```json
+{
+  "conversation_id": "example-id",
+  "user_speaker": "Ali",
+  "target_speaker": "Sara",
+  "revision": 0,
+  "enabled": true,
+  "habits": {
+    "address": "tum",
+    "reply_length": "brief",
+    "questions": "occasional",
+    "humor": "playful",
+    "greeting": "salaam",
+    "comfort": "offer_support",
+    "disagreement": "softened",
+    "language_switching": "mix_english_roman_urdu",
+    "topic_initiation": "suggest_activity"
+  }
+}
+```
+
+The analyzer uses the first 1,000 usable text pairs in source order where the
+target immediately follows the user. It never bridges intervening participants,
+notices or omitted media. Adjacency alone cannot prove the intended recipient.
+Question marks, laughter markers, Urdu forms of address and median word count
+are rough signals. They cannot establish a relationship or a person's identity.
+
+### Observations and review
+
+The five additional settings above are optional. Existing four-field profiles
+remain valid. The preview separates counts and examples in `observations` from
+estimates in `suggestions`. The analyzer counts one match per pattern category
+per reply. A new setting is suggested only when it has at least two matches
+and leads outright in that category. You can edit these choices or omit them.
+
+| Optional habit | Observed signals |
+| --- | --- |
+| Greeting | Casual hellos, salaam variants or time-of-day greetings at the start |
+| Comfort | Offers to listen, acknowledgment and reassurance phrases |
+| Disagreement | Explicit direct or softened disagreement phrases |
+| Language switching | Changes between scripts across a pair, mixed scripts in a reply or common English and Roman Urdu words together |
+| Topic initiation | Phrases that introduce another subject or suggest an activity |
+
+These are local rules. Scripts do not identify languages reliably, laughter
+does not always indicate humor, and a phrase such as "by the way" is only a
+proxy for a topic change. No event, personality diagnosis or relationship
+is inferred as fact.
+
+The preview lists up to five single-word nickname candidates and possible
+friendly, respectful or affectionate tone cues in `candidates`. These are never
+included in suggestions. The explicit PUT fields `habits.approved_nickname`
+and `habits.approved_familiarity` must match candidates for the selected roles
+and import. Omit a field on the next PUT to revoke it. The server rejects
+unmatched choices with 422. Changing either role clears the browser draft.
+
+Both generation paths use the same reviewed voice. The provider receives
+only applicable, enabled preferences under `response_habits`, including the
+actual nickname only if explicitly approved. No sample dialogue, counts or
+role mapping are added by the persona. Style takes priority on overlapping
+preferences. Support turns omit greeting and topic-opening hints. A distinct
+trailing question in a social answer is removed before review when follow-ups
+are disabled. The model may still ignore hints or ask a standalone question.
+
+Historical retrieval independently includes source messages and their labels.
+The persona cannot supply evidence or change search scope. Stored assistant
+turns retain the applied revision and habits, even after later changes.
+Profile deletion removes both tables' associated records. Temporary chats and
+separate behavioral search are planned.

@@ -47,10 +47,18 @@ SWITCH = re.compile(
 )
 CLOSING = re.compile(r"(?:^|[ ,.!?؟،;])(?:thanks|thank you|shukriya|شکریہ|good ?night|(?:good)?bye|"
                      r"see (?:you|ya)|(?:allah|khuda) hafiz|(?:اللہ|خدا) حافظ)\b")
-MOOD = re.compile(r"\b(?:feel|feeling|vent|rant|mood|tired|stressed|sad|lonely|thak|udaas|اداس|موڈ)\b")
+MOOD = re.compile(r"\b(?:feel|feeling|vent|rant|mood|tired|stressed|sad|lonely|thak|udaas|اداس|موڈ|(?:long|rough|bad) day|overwhelmed|anxious|upset|frustrated)\b")
 CONTINUATION = {"yes", "yeah", "sure", "yes please", "another one", "one more", "sounds good",
                 "no thanks", "not really", "haan", "han", "bilkul", "theek hai", "ہاں", "جی"}
 EXPAND = {"tell me more", "go on", "continue", "aur batao", "aur sunao", "اور بتاؤ", "اور سناؤ"}
+
+
+def without_trailing_question(text: str) -> str:
+    """Drop a separate final question while preserving standalone replies and joke setups."""
+    if not text.endswith(("?", "؟")):
+        return text
+    statements = list(re.finditer(r"[.!۔](?=\s)", text))
+    return text[:statements[-1].end()] if statements else text
 
 
 def normalize(message: str) -> str:

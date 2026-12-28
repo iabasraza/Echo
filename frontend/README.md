@@ -25,7 +25,7 @@ npm run dev
 
 Open <http://127.0.0.1:5173/>. Both servers must be running. The Vite proxy
 forwards `/profiles`, `/chat`, and `/health` to port 8001. Keep these servers
-bound to loopback: authentication and remote deployment are later checkpoints.
+bound to loopback. Optional bearer authentication is available.
 
 ```sh
 npm test         # UI and client regressions with mocked fetch
@@ -161,9 +161,23 @@ the browser tool's URL security policy, so their visual/browser QA remains
 unverified. Earlier browser checks above apply to the previous workspace checkpoint.
 No hosted model was called.
 
-**Next learning step:** authentication, logging, backups/deletion documentation,
-and reproducible local/remote operation before exposing the app beyond loopback.
+## Conversation persona
 
+After an import, open **Persona** and select both roles. Preview shows up to three
+general examples plus expandable evidence for each observed pattern. Review
+greetings, support, disagreement, language switching and topic openings. Use
+**No preference** to omit an optional habit. **Use suggested habits** leaves
+personal approvals untouched. Choose a nickname or tone cue individually, or
+leave **Do not use** selected. Changing either speaker clears the draft.
+
+Reviewing the preview makes no model request and does not enable the persona.
+Save with the checkbox selected to apply it to future replies in this profile.
+Approved nicknames may reach the model. Removing approval and saving stops
+including the nickname in future persona settings. Earlier turns stay intact.
+The separate **Style** panel still controls language and other presentation
+settings. A conflict keeps edits visible until you explicitly reload.
+
+See the [active plan](../DEVELOPMENT_PLAN.md) for the remaining phases.
 
 ## Event timeline
 
@@ -206,7 +220,7 @@ being included in the log. References are validated before display. The normal
 draft-preservation and conflict workflows are unchanged.
 
 GitHub's **Checks** workflow runs `npm ci`, `npm test`, and `npm run build` on Node
-24, alongside a separate backend job. There are now 21 frontend tests, including
+24, alongside a separate backend job. Frontend tests cover
 reference display and malformed-header handling. CI uses mocked providers and
 fictional inputs, with no private data or hosted-model credentials. This does not
 publish the UI or enable branch protection.

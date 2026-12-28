@@ -22,6 +22,7 @@ export interface Turn {
   live_citations: Citation[];
   follow_up_question: string | null;
   status: string | null;
+  persona?: { revision: number } | null;
 }
 export interface Memory {
   id: string;

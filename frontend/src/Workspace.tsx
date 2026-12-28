@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { api, allPages, allSessions, ApiError, errorText } from "./api";
 import type { Profile, Session, Turn, Citation } from "./api";
 import Tools from "./Tools";
+import PersonaPanel from "./PersonaPanel";
 import StylePanel from "./StylePanel";
 import ArtifactPanel from "./ArtifactPanel";
 import TimelinePanel from "./TimelinePanel";
@@ -29,6 +30,7 @@ export default function Workspace({
     | "history"
     | "memory"
     | "import"
+    | "persona"
     | "style"
     | "review"
     | "timeline"
@@ -214,15 +216,15 @@ export default function Workspace({
             ) : !turns.length ? (
               <div className="chat-welcome">
                 <span className="echo-mark">◖</span>
-                <h2>A little history goes a long way.</h2>
+                <h2>Start a conversation with Echo.</h2>
                 <p>
                   {session
-                    ? "Ask about your imported conversations, or explicitly save something you want Echo to remember."
-                    : "Start a new chat to ask questions and save memories."}
+                    ? "Say hello or ask about a past conversation."
+                    : "Choose + New chat to begin."}
                 </p>
                 <div className="hint">
-                  Try saving “I prefer studying in the evening” as a live
-                  memory. This works without a model key.
+                  After importing a chat, open Persona to choose whose replies
+                  Echo should model.
                 </div>
               </div>
             ) : (
@@ -230,6 +232,7 @@ export default function Workspace({
                 <article key={turn.id} className={`turn ${turn.role}`}>
                   <p className="speaker">
                     {turn.role === "user" ? "YOU" : "ECHO"}
+                    {turn.persona && " · AI SIMULATION"}
                     {turn.status === "memory_saved" && " · MEMORY SAVED"}
                   </p>
                   <div className="turn-content">{turn.content}</div>
@@ -276,7 +279,7 @@ export default function Workspace({
               id="message"
               placeholder={
                 session
-                  ? "Ask a question about your conversations…"
+                  ? "Message Echo…"
                   : "Create a new chat to begin…"
               }
               maxLength={220}
@@ -304,8 +307,8 @@ export default function Workspace({
             </div>
             <p className="composer-note">
               {remember
-                ? "Saves your exact words locally. No model request is made."
-                : "When configured, questions and selected context are sent to OpenAI. Replies can be wrong; inspect their sources."}
+                ? "Also saves your words for future chats in this profile. No model request is made."
+                : "Chats are saved locally. Messages and selected context go to OpenAI when configured. AI replies can be wrong."}
             </p>
           </form>
         </section>
@@ -317,6 +320,7 @@ export default function Workspace({
                 "history",
                 "memory",
                 "import",
+                "persona",
                 "style",
                 "review",
                 "timeline",
@@ -370,6 +374,8 @@ export default function Workspace({
                   </div>
                 )}
               </>
+            ) : tab === "persona" ? (
+              <PersonaPanel base={base} onBusy={setReviewBusy} />
             ) : tab === "style" ? (
               <StylePanel base={base} onBusy={setReviewBusy} />
             ) : tab === "timeline" ? (

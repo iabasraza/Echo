@@ -232,7 +232,12 @@ def test_examples_cannot_bypass_review_or_reintroduce_unapproved_nicknames(examp
     model.social_answer = "We went to York together."
     assert send(c, pid).status_code == 502
     assert "Chotu" not in json.dumps(model.calls)
-    assert "York" in json.dumps(model.calls[-1]["reply_examples"])
+    assert "York" in json.dumps(model.calls[0]["reply_examples"])
+    assert "reply_examples" not in model.calls[1]
+    model.social_answer = "We visited York last year."
+    assert send(c, pid).status_code == 502
+    assert model.checks[-1]["answer"] == model.social_answer
+    assert "reply_examples" not in model.checks[-1]
 
 
 def test_changing_roles_during_lookup_invalidates_the_grant(example_chat):
@@ -294,3 +299,77 @@ def test_mixed_turn_does_not_resend_a_factual_excerpt_as_an_example(example_chat
     assert result["context"]
     assert not result["reply_example_sources"]
     assert all("reply_examples" not in call for call in model.calls)
+
+
+def test_reviewed_brief_voice_avoids_unsolicited_interview_questions(example_chat):
+    c, pid, cid, model = example_chat
+    save(c, pid, cid, share_reply_examples=True)
+    model.social_answer = "You'll be fine. What feels most uncertain?"
+    reply = send(c, pid).raise_for_status().json()
+    assert reply["answer"] == "You'll be fine."
+    assert not reply["follow_up_question"]
+    assert model.calls[-1]["follow_up_allowed"] is False
+    assert model.calls[-1]["response_habits"]["questions"] == "rare"
+    assert "ten words" in model.instructions[-1]
+    assert "Express willingness" not in model.instructions[-1]
+    assert model.checks[-1]["answer"] == reply["answer"]
+    model.intent = "continue"
+    model.social_answer = "What would you bake?"
+    follow = send(c, pid, "Ask me a practice question", allow_follow_up=False).raise_for_status().json()
+    assert follow["answer"] == model.social_answer
+    assert follow["follow_up_question"] is None
+
+
+def test_listening_offer_depends_on_the_reviewed_comfort_choice(example_chat):
+    c, pid, cid, model = example_chat
+    saved = save(c, pid, cid)
+    for habit, cue in (("empathize", "Acknowledge what"), ("reassure", "encouragement"),
+                       ("offer_support", "Express willingness")):
+        saved = save(c, pid, cid, habits={**saved["habits"], "comfort": habit})
+        send(c, pid).raise_for_status()
+        assert cue in model.instructions[-1]
+        assert ("Express willingness" in model.instructions[-1]) == (habit == "offer_support")
+        assert "reply_examples" not in model.calls[-1]
+
+
+def test_copied_reply_gets_one_fresh_draft_then_normal_claim_checks(example_chat, monkeypatch):
+    c, pid, cid, model = example_chat
+    save(c, pid, cid, share_reply_examples=True)
+    generate = model.generate
+    drafts = iter(["Hey, take it one step at a time!", "One more breath, okay."])
+
+    def draft(*args):
+        model.social_answer = next(drafts)
+        return generate(*args)
+
+    monkeypatch.setattr(model, "generate", draft)
+    reply = send(c, pid).raise_for_status().json()
+    assert reply["answer"] == "One more breath, okay."
+    assert len(model.calls) == 2 and "reply_examples" in model.calls[0]
+    assert model.calls[1] == {k: v for k, v in model.calls[0].items() if k != "reply_examples"}
+    assert len(model.checks) == 1 and model.checks[0]["answer"] == reply["answer"]
+    assert "reply_examples" not in model.checks[0]
+
+
+def test_repeated_copy_fails_before_saving_a_turn(example_chat):
+    c, pid, cid, model = example_chat
+    save(c, pid, cid, share_reply_examples=True)
+    base = f"/profiles/{pid}/sessions"
+    sid = c.post(base, json={}).json()["id"]
+    model.social_answer = "YOU’VE GOT THIS."
+    error = send(c, pid, session_id=sid, session_revision=0)
+    assert error.status_code == 502 and "writing sample" in error.text
+    assert len(model.calls) == 2 and not model.checks
+    assert c.get(f"{base}/{sid}/turns").json()["items"] == []
+
+
+def test_retry_can_use_a_comfort_cue_but_never_override_reviewed_habits():
+    from app.voice import Voice
+
+    examples = [{"reply": "Don't worry, you'll do great."}]
+    voice = Voice(None, {"habits": {}})
+    instructions = voice.retry_guidance("listen", examples)
+    assert "encouragement" in instructions and "Don't worry" not in instructions
+    assert "encouragement" not in voice.retry_guidance("chat", examples)
+    explicit = Voice(None, {"habits": {"comfort": "empathize"}})
+    assert "encouragement" not in explicit.retry_guidance("listen", examples)

@@ -31,3 +31,10 @@ Examples showing how to separate simultaneous requests:
 "Who brought the cake?" -> {"language":"english","kind":"recall","intent":"chat","recall_query":null}
 
 Follow-ups that ask for more on the SAME subject inherit its kind. "continue" is an intent only. For example, with previous_kind "present" and an assistant describing a walk, a request to elaborate -> {"language":"english","kind":"present","intent":"continue","recall_query":null}. A new question about a real shared event always needs recall.
+
+Take worry and anxiety seriously, even in casual speech. Ghabrahat (گھبراہٹ)
+means nervousness. Sharing it calls for listen. Reserve banter for clear humor.
+Use continue when the user wants to practise a topic just discussed. A request
+to ask them a question is distinct from checking on Echo's mood.
+"Kal ke paper ki tension hai" -> {"language":"roman_urdu","kind":"conversation","intent":"listen","recall_query":null}
+"اس پر ایک اور سوال کرو" after a social turn -> {"language":"urdu","kind":"conversation","intent":"continue","recall_query":null}

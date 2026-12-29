@@ -63,6 +63,10 @@ class LLMError(RuntimeError):
         self.retry_after = retry_after
 
 
+class InvalidDraft(LLMError):
+    """The draft did not match the required response schema."""
+
+
 class ModelRefused(RuntimeError):
     pass
 
@@ -164,4 +168,5 @@ class OpenAIProvider:
                         texts.append(content["text"])
             return response_type.model_validate_json("".join(texts))
         except (ValueError, KeyError, TypeError, AttributeError) as error:
-            raise LLMError(502, "The model returned an incomplete or invalid structured reply.") from error
+            exception = InvalidDraft if response_type is ModelAnswer else LLMError
+            raise exception(502, "The model returned an incomplete or invalid structured reply.") from error

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
+from app.casual import day_question
 from app.database import Conversation, DerivedArtifact, LiveMemory
 from app.memory_search import select_memories
 from app.retrieval import RetrievalService
@@ -29,6 +30,10 @@ def split_message(message: str, recall_query: str | None) -> tuple[str, str]:
         match = re.search(re.escape(recall_query), message, re.IGNORECASE)
         if match:
             other = (message[:match.start()] + " " + message[match.end():]).strip(" ,،")
+            # Finish an Urdu day question cleanly. After an English clause
+            # "aur" can be the only code-switching cue left in the social part.
+            if day_question(other):
+                other = re.sub(r"\s+(?:aur|اور)$", "", other, flags=re.I).rstrip(" ,،")
             if other:
                 return other, match.group()
     return message, message

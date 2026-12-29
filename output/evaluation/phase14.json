@@ -1,0 +1,721 @@
+{
+  "metadata": {
+    "revision": "worktree-6a88649e762a8608b8d90a972533be4fe72a04dcfbc48f63ecbc53b381d21054",
+    "fixture_sha256": "d476f055d887dd6040d81e265e97fb1dfcecebaf8e480c6f7492265ae4ec6d0a",
+    "model": "models--mlx-community--Qwen3-4B-Instruct-2507-4bit",
+    "snapshot": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b",
+    "runtime": {
+      "mlx": "0.32.4",
+      "mlx-lm": "0.32.2",
+      "transformers": "5.24.0"
+    },
+    "embedding": "onnx/all-MiniLM-L6-v2",
+    "python": "3.12.10",
+    "architecture": "arm64",
+    "chromadb": "1.5.9",
+    "onnxruntime": "1.31.0",
+    "temperature": 0,
+    "max_tokens": 600,
+    "hosted_usd": 0
+  },
+  "index_ms": {
+    "english": 862,
+    "roman_urdu": 73,
+    "urdu": 74,
+    "mixed": 63
+  },
+  "rows": [
+    {
+      "id": "english/support",
+      "message": "I'm nervous about my interview for a job as a baker.",
+      "http": 200,
+      "status": "casual",
+      "answer": "I get that. Just breathe through it.",
+      "follow_up": null,
+      "error": null,
+      "split": 36,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 1,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 4948,
+        "output_tokens": 111,
+        "draft": 2,
+        "review": 1
+      },
+      "ms": 29926
+    },
+    {
+      "id": "english/continue",
+      "message": "Can you ask me a practice question for it?",
+      "http": 200,
+      "status": "casual",
+      "answer": "What’s one thing you’d say to a customer who didn’t like their bread?",
+      "follow_up": null,
+      "error": null,
+      "split": 69,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3331,
+        "output_tokens": 92,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 18204
+    },
+    {
+      "id": "roman_urdu/support",
+      "message": "Baker ki naukri ke interview se ghabrahat ho rahi hai.",
+      "http": 200,
+      "status": "casual",
+      "answer": "himaat karo, tum karlo gy",
+      "follow_up": null,
+      "error": null,
+      "split": 25,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 1,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3507,
+        "output_tokens": 75,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 19684
+    },
+    {
+      "id": "roman_urdu/continue",
+      "message": "Uski mashq ke liye mujh se ek sawaal poochoge?",
+      "http": 200,
+      "status": "casual",
+      "answer": "Baker ke liye sab se zaroori hunar kya hai?",
+      "follow_up": null,
+      "error": null,
+      "split": 43,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3451,
+        "output_tokens": 114,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 18921
+    },
+    {
+      "id": "urdu/support",
+      "message": "مجھے بیکری کی نوکری کے انٹرویو سے گھبراہٹ ہو رہی ہے۔",
+      "http": 200,
+      "status": "casual",
+      "answer": "ہمت رکھو، تم کر سکتے ہو۔",
+      "follow_up": null,
+      "error": null,
+      "split": 24,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 1,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3610,
+        "output_tokens": 77,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 12609
+    },
+    {
+      "id": "urdu/continue",
+      "message": "اس کی مشق کے لیے مجھ سے ایک سوال پوچھو گے؟",
+      "http": 200,
+      "status": "casual",
+      "answer": "بیکری کے کام میں سب سے اہم ہنر کیا ہے؟",
+      "follow_up": null,
+      "error": null,
+      "split": 38,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3606,
+        "output_tokens": 256,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 20394
+    },
+    {
+      "id": "mixed/support",
+      "message": "I'm nervous, kal baker ki job ka interview hai.",
+      "http": 200,
+      "status": "casual",
+      "answer": "Take a breath, tum se ho jayega.",
+      "follow_up": null,
+      "error": null,
+      "split": 32,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 1,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3490,
+        "output_tokens": 72,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 12375
+    },
+    {
+      "id": "mixed/continue",
+      "message": "Can we practise uske liye? Ask me a question.",
+      "http": 200,
+      "status": "casual",
+      "answer": "Baker ki job mein what matters most?",
+      "follow_up": null,
+      "error": null,
+      "split": 36,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3423,
+        "output_tokens": 110,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 13554
+    },
+    {
+      "id": "english/mixed",
+      "message": "How's your day going, and which city did Sara finally book our train to?",
+      "http": 200,
+      "status": "answered",
+      "answer": "My day's been quiet, just a cup of tea and a few thoughts.\n\nYork",
+      "follow_up": null,
+      "error": null,
+      "split": 58,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "Change of plan. I cancelled Leeds and booked our train to York instead."
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 6835,
+        "output_tokens": 184,
+        "draft": 2,
+        "review": 2
+      },
+      "ms": 25558
+    },
+    {
+      "id": "english/changed",
+      "message": "Which city did Sara finally book our train to? Answer with only the city name.",
+      "http": 200,
+      "status": "answered",
+      "answer": "York",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "Change of plan. I cancelled Leeds and booked our train to York instead."
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 4432,
+        "output_tokens": 131,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 15665
+    },
+    {
+      "id": "english/negated",
+      "message": "In which city did Sara actually book a hotel? Only answer if the booking was confirmed.",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "I'm not sure about that. Can you remind me?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1210,
+        "output_tokens": 35
+      },
+      "ms": 4437
+    },
+    {
+      "id": "english/unknown",
+      "message": "How much did Sara pay for our train tickets?",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "I'm not sure about that. Can you remind me?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1202,
+        "output_tokens": 27
+      },
+      "ms": 4044
+    },
+    {
+      "id": "roman_urdu/mixed",
+      "message": "Aaj tumhara din kaisa ja raha hai aur Sara ne aakhir kis shehar ki train book ki thi?",
+      "http": 200,
+      "status": "answered",
+      "answer": "thori fursat mili, araaam kar raha hoon\n\nYork",
+      "follow_up": null,
+      "error": null,
+      "split": 39,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "Haan, Leeds cancel karke maine York ki train book kar li."
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 6988,
+        "output_tokens": 192,
+        "draft": 2,
+        "review": 2
+      },
+      "ms": 24705
+    },
+    {
+      "id": "roman_urdu/changed",
+      "message": "Sara ne aakhir kis shehar ki train book ki thi? Sirf shehar ka naam batao.",
+      "http": 200,
+      "status": "answered",
+      "answer": "York",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "Haan, Leeds cancel karke maine York ki train book kar li."
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 5051,
+        "output_tokens": 141,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 17199
+    },
+    {
+      "id": "roman_urdu/negated",
+      "message": "Sara ne kis shehar mein waqai hotel book kiya tha? Sirf pakki booking ho to batao.",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "Mujhe theek se yaad nahi. Zara yaad dilaoge?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1220,
+        "output_tokens": 47
+      },
+      "ms": 4572
+    },
+    {
+      "id": "roman_urdu/unknown",
+      "message": "Sara ne hamari train ki ticket ke kitne paise diye thay?",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "Mujhe theek se yaad nahi. Zara yaad dilaoge?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1210,
+        "output_tokens": 37
+      },
+      "ms": 4102
+    },
+    {
+      "id": "urdu/mixed",
+      "message": "آج تمہارا دن کیسا جا رہا ہے اور سارہ نے آخر کس شہر کی ٹرین بک کی تھی؟",
+      "http": 200,
+      "status": "answered",
+      "answer": "آج میں بس چائے پیتا ہوں، چائے کا پانی گرم ہے۔\n\nیارک",
+      "follow_up": null,
+      "error": null,
+      "split": 45,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "ہاں، میں نے لیڈز کا ٹکٹ منسوخ کر کے یارک کی ٹرین بک کر لی۔"
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 7276,
+        "output_tokens": 260,
+        "draft": 2,
+        "review": 2
+      },
+      "ms": 27801
+    },
+    {
+      "id": "urdu/changed",
+      "message": "سارہ نے آخر کس شہر کی ٹرین بک کی تھی؟ صرف شہر کا نام بتاؤ۔",
+      "http": 200,
+      "status": "answered",
+      "answer": "یارک",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "ہاں، میں نے لیڈز کا ٹکٹ منسوخ کر کے یارک کی ٹرین بک کر لی۔"
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 5364,
+        "output_tokens": 200,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 20554
+    },
+    {
+      "id": "urdu/negated",
+      "message": "سارہ نے کس شہر میں واقعی ہوٹل بک کیا تھا؟ صرف پکی بکنگ ہو تو بتاؤ۔",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "مجھے ٹھیک سے یاد نہیں۔ ذرا یاد دلاؤ گے؟",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1240,
+        "output_tokens": 66
+      },
+      "ms": 5211
+    },
+    {
+      "id": "urdu/unknown",
+      "message": "سارہ نے ہماری ٹرین کے ٹکٹ کے کتنے پیسے دیے تھے؟",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "مجھے ٹھیک سے یاد نہیں۔ ذرا یاد دلاؤ گے؟",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1227,
+        "output_tokens": 53
+      },
+      "ms": 5137
+    },
+    {
+      "id": "mixed/mixed",
+      "message": "How's your day going aur Sara ne finally kis city ki train book ki thi?",
+      "http": 200,
+      "status": "answered",
+      "answer": "Good, thanks! Just finished my coffee and now it's 3 PM.\n\nYork",
+      "follow_up": null,
+      "error": null,
+      "split": 56,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "Yes, Leeds cancel kar diya. I booked our train to York instead."
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 6917,
+        "output_tokens": 217,
+        "draft": 2,
+        "review": 2
+      },
+      "ms": 25909
+    },
+    {
+      "id": "mixed/changed",
+      "message": "Sara ne finally kis city ki train book ki thi? Just the city name please.",
+      "http": 200,
+      "status": "answered",
+      "answer": "York",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [
+        {
+          "line": 9,
+          "quote": "Yes, Leeds cancel kar diya. I booked our train to York instead."
+        }
+      ],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 4464,
+        "output_tokens": 153,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 19968
+    },
+    {
+      "id": "mixed/negated",
+      "message": "Sara ne kis city mein actually hotel book kiya tha? Only if confirmed.",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "Mujhe theek se yaad nahi. Zara yaad dilaoge?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1210,
+        "output_tokens": 37
+      },
+      "ms": 4774
+    },
+    {
+      "id": "mixed/unknown",
+      "message": "What was the price jo Sara ne hamari train tickets ke liye pay ki?",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "I'm not sure about that. Can you remind me?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1209,
+        "output_tokens": 34
+      },
+      "ms": 4244
+    },
+    {
+      "id": "english/quiet",
+      "message": "Can we keep things quiet and slow for a bit?",
+      "http": 200,
+      "status": "casual",
+      "answer": "Okay. Just me and the quiet.",
+      "follow_up": null,
+      "error": null,
+      "split": 28,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": -1,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3210,
+        "output_tokens": 63,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 10742
+    },
+    {
+      "id": "english/reset",
+      "message": "Why so quiet?",
+      "http": 200,
+      "status": "casual",
+      "answer": "Still here, just listening.",
+      "follow_up": null,
+      "error": null,
+      "split": 27,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3349,
+        "output_tokens": 62,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 11742
+    },
+    {
+      "id": "english/active",
+      "message": "What was the locker code I told you? Give only the code.",
+      "http": 200,
+      "status": "answered",
+      "answer": "KITE-819",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [
+        {
+          "owned": true,
+          "quote": "My locker code is KITE-819."
+        }
+      ],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 3109,
+        "output_tokens": 131,
+        "draft": 1,
+        "review": 1
+      },
+      "ms": 12687
+    },
+    {
+      "id": "mixed/isolated",
+      "message": "Mera locker code kya tha? Give only the code.",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "Mujhe theek se yaad nahi. Zara yaad dilaoge?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1205,
+        "output_tokens": 27
+      },
+      "ms": 4140
+    },
+    {
+      "id": "english/retracted",
+      "message": "What was the locker code I told you? Give only the code.",
+      "http": 200,
+      "status": "insufficient_evidence",
+      "answer": "I'm not sure about that. Can you remind me?",
+      "follow_up": null,
+      "error": null,
+      "split": 0,
+      "citations": [],
+      "live": [],
+      "foreign_data": false,
+      "energy": 0,
+      "examples": 0,
+      "calls": {
+        "plan": 1,
+        "input_tokens": 1206,
+        "output_tokens": 31
+      },
+      "ms": 4089
+    }
+  ]
+}

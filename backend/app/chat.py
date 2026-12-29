@@ -6,10 +6,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.api import SearchHit, SessionDependency, require_profile
-from app.claims import check_conversation, check_recall
+from app.casual import practice_question
+from app.claims import check_recall
 from app.context import bounded_history, collect_evidence, previous_request, retrieval_query, split_message
 from app.database import Database, PrivacyBoundary
 from app.generation import generate, plan_turn, reminder
+from app.grounding import ValueCheck
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelRefused, TurnPlan
 from app.mood import Mood
 from app.persona import AppliedPersona
@@ -171,6 +173,8 @@ class ChatService:
                                        include_memories=bool(state or body.temporary_context))
             output.update(sources.output(), retrieval_query=query)
         if plan.kind != "recall":
+            if voice.persona and voice.persona["habits"]["questions"] == "rare" and plan.intent in {"listen", "chat"}:
+                allowed = False
             if plan.intent in {"check_in", "quiet"} or (mood.enabled and mood.energy <= -2):
                 allowed = False
             recent = state.casual_history[-4:] if state else history[-4:]
@@ -181,7 +185,11 @@ class ChatService:
             }
             if mood.enabled and (mood.energy or mood.playfulness or plan.intent == "check_in"):
                 context["echo_mood"] = mood.guidance()
-            if voice.persona:
+            if plan.kind == "conversation" and practice_question(social_message):
+                # The current exchange supplies the exercise. A similar sample can
+                # easily import its subject into the question, even without a claim.
+                context.update(practice=True, recent_social_turns=recent)
+            elif voice.persona:
                 previous = previous_request(recent) if plan.intent == "continue" else ""
                 examples = find_examples(self.retrieval, body.profile_id, voice.persona["revision"],
                                          social_message, previous, set(sources.allowed) if sources else set())
@@ -193,22 +201,26 @@ class ChatService:
                             {**source, **item.text()} for source, item in zip(output["reply_example_sources"], examples)
                         ]
             draft = generate(self.provider, voice, plan, context, earlier, recall=False)
-            check_conversation(self.provider, context, draft)
             parts.append(draft.answer)
             output.update(status="casual", model=self.provider.model, follow_up_question=draft.follow_up_question,
                           conversational_length=len(draft.answer))
 
         if sources is not None:
             recall = None
-            if sources.excerpts or sources.memories:
+            required = ValueCheck.for_question(question, sources)
+            if (sources.excerpts or sources.memories) and (not required or required.possible(sources)):
                 context = {
                     "question": question, "recent_turns": history, "language": plan.language,
                     "current_topic": state.record.topic if state else None,
                     "follow_up_allowed": allowed, "previous_follow_up_questions": questions,
                     **sources.context(),
                 }
+                if required:
+                    context.update(requested_value=required.kind, follow_up_allowed=False)
                 recall = generate(self.provider, voice, plan, context, earlier, recall=True)
                 output.update(model=self.provider.model)
+                if required and not required.supports(sources, recall):
+                    recall = None
             if recall and not recall.insufficient_evidence:
                 check_recall(self.provider, question, query, sources, recall)
                 parts.append(recall.answer)

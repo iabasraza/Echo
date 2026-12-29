@@ -11,11 +11,13 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.casual import day_question
 from app.database import Conversation, ExampleSharing, Message, ProfilePersona
 from app.lexical import terms
 from app.persona import exchanges
 from app.persona_patterns import markers
 from app.retrieval import LocalEmbeddings, RetrievalService
+from app.style import ARABIC_SCRIPT
 
 
 logger = logging.getLogger(__name__)
@@ -80,9 +82,13 @@ def similarity(query: set[str], prompt: set[str]) -> float:
 
 def candidates(session, persona: ProfilePersona, message: str, previous: str, excluded: set[str]):
     current, topic = keywords(message), keywords(previous)
+    asking_about_day = day_question(message)
     seen = set()
     for prompt, reply in exchanges(session, persona.conversation_id, persona.user_speaker, persona.target_speaker):
         if prompt.id in excluded or reply.id in excluded:
+            continue
+        # A common verb like "kar" can match an unrelated request or booking.
+        if asking_about_day and not day_question(prompt.text):
             continue
         # Exclude known unapproved forms of address even when examples are enabled.
         if any(habit in {"nickname", "familiarity"} and persona.habits.get("approved_" + habit) != value
@@ -118,6 +124,10 @@ def rerank(retrieval: RetrievalService, message: str, pool: list[Candidate]) -> 
         logger.warning("Local example embeddings unavailable. Using word matches only.")
         return
     for item, cosine in zip(pool, similarities, strict=True):
+        # The English encoder maps many unrelated Urdu words to the same token.
+        # Require a lexical or cross-script cue before boosting these samples.
+        if not item.score and (ARABIC_SCRIPT.search(message) or ARABIC_SCRIPT.search(item.prompt.text)):
+            continue
         if cosine >= 0.65 or item.score > 0:
             item.score = max(item.score, 0.75 * cosine + 0.25 * item.score)
 

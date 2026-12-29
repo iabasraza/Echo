@@ -39,6 +39,7 @@ remains pending.
 | Chat retention | Phase 12 complete | Temporary by default, optional saved sessions and independent memory review, retraction and deletion |
 | Conversation mood | Phase 11 complete | Adapt pace, humor and initiative per chat, with gradual recovery and reset controls |
 | Web interface | Phase 13 complete | Guided upload, speaker confirmation, background preparation and persona review. Chat opens first, with archive and settings in Tools |
+| Conversation evaluation | Phase 14 release held | [Local model comparison](output/evaluation/report.md) across four language groups with [offline human review](output/evaluation/review.html) |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
 See [Tests](#tests) for the current verification commands.
@@ -376,13 +377,17 @@ and `saved_memory_ids`. Live citations point to new user statements, not imports
   message. Echo reviews each part separately. **Inspect sources** applies to
   the recall portion. Without enough evidence, Echo returns
   `insufficient_evidence` with a localized reminder and no citations.
+- For recognized city and price questions, Echo looks for the exact value in
+  a quote and checks the surrounding statement for a denial, cancellation or
+  proposal. A missing or unsupported value leads to a request for a reminder.
+  For example, a booking without a price cannot justify saying the trip was free.
 - An answered reply must cite retrieved historical message IDs or selected live
-  memory IDs with exact quotes from supplied evidence. Invalid or missing
-  citations return 502. The two source types use separate citation arrays.
+  memory IDs with exact quotes from supplied evidence. The two source types use
+  separate citation arrays. Invalid citations that reach validation return 502.
 - After exact quotes pass validation, a separate call to the configured model checks whether
   the citations support every factual claim in the answer and follow-up. It receives the
   draft, question, retrieval query, retrieved excerpts, selected live memories, and citations.
-  An unsupported or uncertain verdict returns HTTP 502 before Echo saves the exchange.
+  An unsupported or uncertain historical verdict returns HTTP 502 before Echo saves the exchange.
   Verification adds one model call per candidate answer and can make judgment errors.
 
 The question is limited to 220 characters to match the current retrieval inputs.
@@ -711,6 +716,7 @@ Echo/
 │   │   ├── context.py           # Bounded history and factual retrieval
 │   │   ├── generation.py        # Planning, generation and reminders
 │   │   ├── claims.py            # Claim review and quote validation
+│   │   ├── grounding.py         # Check factual values, numbers and denials against quoted sources
 │   │   ├── reply_examples.py    # Separate local search for conversational tone
 │   │   ├── llm.py               # Provider interface, OpenAI adapter, settings
 │   │   ├── mood.py              # Conversation pace, humor and time-based recovery
@@ -728,7 +734,7 @@ Echo/
 │   │   ├── retrieval.py         # Chunking, embeddings, and vector snapshots
 │   │   └── parser/              # WhatsApp parser and command-line entry point
 │   ├── tests/                   # Parser and storage/API tests, fictional fixture
-│   ├── scripts/                 # Opt-in real-model retrieval evaluation
+│   ├── scripts/                 # Opt-in real-model retrieval and conversation evaluations
 │   ├── data/profiles/            # Local database and private data; ignored by Git
 │   ├── requirements.txt
 │   ├── requirements-dev.txt
@@ -757,16 +763,17 @@ Echo/
 
 ## Current limits and next steps
 
-- Phases 8 through 13 are complete. Phase 14 will measure response fidelity,
-  grounding and privacy across languages. Hosted-model evaluation remains planned.
+- Phases 8 through 13 are complete. Phase 14 compares 29 fictional chat requests
+  per version with a local model. The [evaluation protocol](backend/scripts/fidelity/README.md)
+  explains the automated checks and outstanding human review. Hosted-model evaluation remains planned.
 - Reply matching uses adjacent messages, which can misidentify the intended
   recipient in a group. Search may miss paraphrases. See the
   [matching and privacy details](backend/README.md#reply-example-search).
 - Semantic results rank similarity; scores are not evidence that an answer is
   true. `min_score` can suppress weak matches but cannot reliably detect every
   question without an answer. Validate retrieval on your own examples before RAG.
-- The local model is primarily suitable for English. Urdu, Roman Urdu, and mixed
-  language conversations need evaluation and may require a multilingual provider.
+- The local embedding model is primarily suitable for English. The small multilingual
+  comparison exposed unreliable replies. More independent examples and human review are needed.
 - Browser setup prepares history in the background. The direct index API is
   synchronous. A server restart can require rebuilding from the saved import.
   Historical search returns 409 for a missing or stale index. SQLite remains

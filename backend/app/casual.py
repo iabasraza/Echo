@@ -4,6 +4,26 @@ import re
 import unicodedata
 
 
+def day_question(text: str) -> bool:
+    """Recognize Urdu questions about a day or activity, independently of mood."""
+    return bool(re.search(
+        r"\b(?:din (?:kaisa|kesa|kaise|kese)|(?:kaisa|kesa) (?:tha |guzra )?din|"
+        r"(?:kya|kia) k(?:a)?r (?:rah|rh)[aeiy]+|دن کیس[اے]|کیا کر رہ[ےی])\b",
+        text, re.I,
+    ))
+
+
+def practice_question(text: str) -> bool:
+    """Narrow instruction for a requested exercise within an already planned social turn."""
+    return bool(re.search(r"\b(?:practi[cs]e|rehearsal|mock|mashq|mashk|مشق)\b", text, re.I)
+                and re.search(r"\b(?:question|quiz|sawa+l|سوال)\b", text, re.I))
+
+
+def malformed_roman(text: str) -> bool:
+    # Common incorrect literal translations of Urdu possessives in small local models.
+    return bool(re.search(r"\b(?:tum|hum) (?:ka|ki|ke)\b", text, re.I))
+
+
 def without_trailing_question(text: str) -> str:
     """Drop a separate final question while preserving standalone replies and joke setups."""
     if not text.endswith(("?", "؟")):
@@ -27,6 +47,20 @@ PERSONAL_CLAIM = re.compile(
 
 def normalized_words(text: str) -> str:
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold()))
+
+
+def repeats_example(text: str, examples: list[dict]) -> bool:
+    """Catch reused lines and longer passages without banning common greetings."""
+    words = normalized_words(text).split()
+    for example in examples:
+        source = normalized_words(example["reply"]).split()
+        width = min(6, len(source))
+        if width < 4:
+            continue
+        spans = {tuple(source[i:i + width]) for i in range(len(source) - width + 1)}
+        if any(tuple(words[i:i + width]) in spans for i in range(len(words) - width + 1)):
+            return True
+    return False
 
 
 def personal_claim(text: str, message: str) -> bool:

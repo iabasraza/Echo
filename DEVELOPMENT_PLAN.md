@@ -55,11 +55,11 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 ## Evaluation and release
 
 ### Phase 14 - Measure fidelity and reliability
-**Planned.** Add regression tests in every phase, then evaluate the combined experience with actual models. Start with fictional conversations. Use private samples only with permission.
+**Automated checks passed. Human review pending.** The local model passed all 29 fictional chat cases after fixes, up from 17 in the first Phase 14 run. Use private samples only with permission.
 
-- Hold out whole exchanges before analysis and retrieval. Compare replies with the previous version on tone, vocabulary, code-switching, relevance and continuity. Include human ratings and check for verbatim copying.
-- Test mixed questions, unsupported memories, negation, changed plans, mood resets, retraction and cross-profile isolation. Report separate results for English, Roman Urdu, Urdu and mixed messages.
-- **Acceptance.** Publish reproducible fixtures, model versions, failure examples, latency and cost. Require no privacy leaks or fabricated shared events on the release cases. Record remaining uncertainties before changing defaults.
+- **Voice.** English, Roman Urdu, Urdu and mixed chats use exchanges held out of the archive. Reviewer feedback shaped shorter reassurance. Echo keeps formal address separate and follows the current interview topic.
+- **Reliability.** Echo checks city names and prices against confirming quotes. It asks for a reminder when evidence is missing. Tests cover changed plans, denials, mixed questions, mood reset, memory retraction and profile isolation.
+- **Acceptance.** Complete human ratings for style and safety. Check for awkward phrasing, invented shared events and privacy leaks in fresh conversations before changing defaults.
 
 ### Phase 15 - Prepare for deployment
 **Planned.** Keep development local while the conversation design changes. Preserve token authentication, redacted diagnostics, backups, deletion and continuous integration.

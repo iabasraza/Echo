@@ -48,7 +48,11 @@ OPENERS = {
     "comfort": {
         "offer_support": r"\b(?:i['’]m here for you|i am here for you|want to talk|i['’]m listening|main hoon na|mein hoon na|میں ہوں نا|بات کرنا چاہو)\b",
         "empathize": r"\b(?:that sounds (?:hard|tough|rough|painful)|sorry to hear|i understand|samajh (?:sakta|sakti) hoon|افسوس ہوا|سمجھ سکتا ہوں|سمجھ سکتی ہوں)\b",
-        "reassure": r"\b(?:don['’]t worry|it['’]s (?:okay|alright)|you['’]ve got this|tension (?:mat|na) lo|fik(?:a)?r (?:mat|na) karo|sab theek ho ja[ey]+ga|فکر نہ کرو|سب ٹھیک ہو جائے گا)\b",
+        "reassure": (
+            r"\b(?:don['’]t worry|it['’]s (?:okay|alright)|you['’]ve got this|tension (?:mat|na) lo|"
+            r"fik(?:a)?r (?:mat|na) karo|sab theek ho ja[ey]+ga|him+aa?t (?:karo|rakho)|"
+            r"tum kar\s*lo\s*g(?:e|ay|y)|تم کر لو گے|فکر نہ کرو|سب ٹھیک ہو جائے گا)\b"
+        ),
     },
     "disagreement": {
         "softened": r"\b(?:i don['’]t think so|i see your point but|i['’]m not sure i agree|maybe not|mujhe nahi lagta|shayad nahi|مجھے نہیں لگتا|شاید نہیں)\b",

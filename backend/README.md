@@ -1161,3 +1161,59 @@ Earlier references survive persona changes. Only the current revision can
 use the `example_sharing` grant for future requests. Startup creates both
 tables automatically. Run `python -m pytest -q tests/test_reply_examples.py`
 to exercise consent, provenance, speaker isolation and failure handling.
+
+### Reviewed voice and conversation evaluation
+
+An enabled persona with rare questions suppresses unsolicited follow-ups on ordinary
+chat and support turns. A question explicitly requested as the reply can still stand
+alone. A brief persona guides the model toward roughly ten words unless the user
+has selected a separate presentation length. Comfort instructions reflect the
+reviewed preference and nearby approved examples.
+
+For shared examples, a copied line of four or five normalized tokens or an overlapping
+six-token passage triggers one recovery attempt without the raw samples. Another copy
+returns HTTP 502 before saving. Short common phrases and paraphrases can pass this check.
+
+Urdu example matching requires a word or known cross-script match before boosting
+the English embedding model's score. For an explicit practice question Echo uses
+the current conversation and reviewed preferences and omits archived samples.
+This keeps an unrelated subject from replacing the active topic. The language
+setting takes precedence over automatic script and code-switching cues.
+For Urdu questions such as “din kaisa guzra?” and “kia kr rhy ho?”, the planner
+can distinguish everyday activity from a question about Echo's mood. Example
+search then looks for similar day or activity questions. Shared words like
+`kar` alone can otherwise pull an unrelated booking into a casual reply.
+For mock interviews in Urdu or mixed language, Echo can anchor the question to
+a job explicitly named in the user's preceding message. If the draft loses the
+role or presumes experience, Echo can ask about a skill needed for that role.
+The complete question still goes through verification.
+
+On Urdu, Roman Urdu and mixed support turns an enabled persona can recover from
+a copied, malformed or unsupported draft with a short local acknowledgement.
+The fallback uses the reviewed comfort preference or a cue from the closest
+approved example. For informal Roman Urdu reassurance with `tum`, it can say
+“himaat karo, tum karlo gy”. Formal tone and `aap` use separate wording.
+Persona preview recognizes variants such as `himmat rakho`, `tum kar loge` and
+`tum karlo gy`. The user still chooses which habits to save. Echo checks the
+fallback for copying and unsupported claims before returning or storing it.
+Provider refusal, rate limits and network errors retain their normal handling.
+
+### Evidence checks for historical replies
+
+For recognized city and price requests, Echo looks for a relevant affirmative
+statement in the retrieved excerpts or active live memory. Without one it asks
+for a reminder in the selected language. This can still return the conversational
+part of a mixed request. When a value is available, the model must quote the
+value and the full statement must support it. The verifier still checks speaker,
+context and conflicts. Other historical replies also get checks for unsupported
+numeric details and clipped denials. A failed verification leaves no saved turn.
+
+These checks are conservative. Unusual spellings, ambiguous negation, written-out
+prices and answers spread over multiple messages can cause an unnecessary request
+for clarification. Run `python -m pytest -q tests/test_grounding.py` for endpoint
+examples covering both confirmed facts and unsupported claims.
+
+The [Phase 14 protocol](scripts/fidelity/README.md) explains how to reproduce the
+[local comparison](../output/evaluation/report.md) and run the release checks.
+Normal tests use simulated providers. The opt-in comparison uses fictional profiles
+and an offline MLX worker, without a hosted key or changes to the user's database.

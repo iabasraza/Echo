@@ -10,11 +10,10 @@ from sqlalchemy import delete, func, select, update
 
 from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
-from app.casual import EXPAND, normalize, social_context
-from app.database import ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnPersona, TurnStyle, new_id
-
-
-from app.memory_search import index_memory, select_memories
+from app.database import (
+    ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnContext, TurnPersona, TurnStyle, new_id,
+)
+from app.memory_search import index_memory
 
 
 router = APIRouter(prefix="/profiles/{profile_id}", tags=["Sessions and live memory"])
@@ -92,6 +91,7 @@ class TurnOutput(BaseModel):
     created_at: datetime
     style: dict | None = None
     persona: dict | None = None
+    conversational_length: int = 0
 
 
 class TurnPage(BaseModel):
@@ -114,8 +114,10 @@ def list_turns(profile_id: str, session_id: str, session: SessionDependency,
               for style in session.scalars(select(TurnStyle).where(TurnStyle.turn_id.in_(ids)))}
     personas = {item.turn_id: {"revision": item.revision, "habits": item.habits}
                 for item in session.scalars(select(TurnPersona).where(TurnPersona.turn_id.in_(ids)))}
+    lengths = dict(session.execute(select(TurnContext.turn_id, TurnContext.conversational_length).where(
+        TurnContext.turn_id.in_(ids))).all())
     rows = [{**TurnOutput.model_validate(item).model_dump(), "style": styles.get(item.id),
-             "persona": personas.get(item.id)} for item in items]
+             "persona": personas.get(item.id), "conversational_length": lengths.get(item.id, 0)} for item in items]
     return {"items": rows, "total": record.turn_count, "limit": limit, "offset": offset}
 
 
@@ -167,14 +169,13 @@ class SessionContext:
     record: ChatSession
     history: list[dict]
     questions: list[str]
-    memories: list[LiveMemory]
     trimmed: bool
     cutoff: datetime | None
     casual_history: list[dict]
-    intent: str | None
+    previous_kind: str | None
 
 
-def load_context(database: Database, profile_id: str, session_id: str, revision: int, question: str | None) -> SessionContext:
+def load_context(database: Database, profile_id: str, session_id: str, revision: int) -> SessionContext:
     with database.sessions() as session:
         record = require_session(session, profile_id, session_id)
         if record.revision != revision:
@@ -200,40 +201,36 @@ def load_context(database: Database, profile_id: str, session_id: str, revision:
         questions = list(session.scalars(select(ChatTurn.follow_up_question).where(
             *visible, ChatTurn.follow_up_question.is_not(None),
         ).order_by(ChatTurn.sequence_number.desc()).limit(10)))
-        # Include complete consecutive social exchanges after the privacy cutoff.
-        start = len(turns)
-        while start >= 2 and turns[start - 1].status == "casual" and turns[start - 2].role == "user":
-            start -= 2
-        last_question = turns[-1].follow_up_question if start < len(turns) else None
-        intent, recent = social_context(question, history[start:], last_question)
-        context = SessionContext(record, history, questions, [], trimmed, cutoff, recent, intent)
-        if question and not intent:
-            context.memories = select_memories(session, profile_id, retrieval_query(question, context))
-        return context
+        # Retain conversational segments separately, including the first part of
+        # mixed replies. Old sessions without metadata still have a status.
+        metadata = {row.turn_id: row for row in session.scalars(select(TurnContext).where(
+            TurnContext.turn_id.in_([turn.id for turn in turns])))}
+        recent = []
+        kind = None
+        for i in range(1, len(turns), 2):
+            turn = turns[i]
+            meta = metadata.get(turn.id)
+            kind = meta.kind if meta else ("conversation" if turn.status == "casual" else turn.status)
+            if kind not in {"conversation", "present", "mixed"} or (meta and meta.intent == "close"):
+                recent.clear()
+                continue
+            if meta and meta.intent in {"switch", "listen"}:
+                recent.clear()
+            reply = history[i]
+            if kind == "mixed":
+                reply = {"role": "assistant", "content": turn.content[:min(1000, meta.conversational_length)]}
+            recent.extend([history[i - 1], reply])
+        return SessionContext(record, history, questions, trimmed, cutoff, recent, kind)
 
 
 def normalize_question(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def is_follow_up(text: str) -> bool:
-    return normalize(text) in EXPAND or bool(re.fullmatch(
-        r"(?:phir kya hua|پھر کیا ہوا|kab hua|کب ہوا|why|how|and then|what happened next|what about (?:it|that|this)|where was it|when was it)[?.!؟۔\s]*",
-        text.strip(), re.IGNORECASE,
-    ))
-
-
-def retrieval_query(message: str, context: SessionContext | None) -> str:
-    if context and not context.intent and context.record.topic_query and is_follow_up(message):
-        available = 220 - len(message) - 3
-        if available > 0:
-            return context.record.topic_query[:available] + " | " + message
-    return message
-
-
 def persist_exchange(database: Database, profile_id: str, state: SessionContext, message: str,
-                     result: dict, remember: list[str]) -> dict:
-    topic_query = state.record.topic_query if state.intent or is_follow_up(message) else message
+                     result: dict, remember: list[str], *, topic_query: str | None,
+                     kind: str | None, intent: str | None) -> dict:
+    topic_query = topic_query or state.record.topic_query
     topic = " ".join(dict.fromkeys(tokens(topic_query or "")))[:120] or state.record.topic
     revision = state.record.revision + 1
     with database.sessions.begin() as session:
@@ -269,8 +266,10 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
             follow_up_question=result["follow_up_question"], model=result["model"],
         )
         session.add(assistant)
-        if result.get("style") or result.get("persona"):
+        if kind:
             session.flush()
+            session.add(TurnContext(turn_id=assistant.id, kind=kind, intent=intent,
+                                    conversational_length=result.get("conversational_length", 0)))
         if result.get("persona"):
             session.add(TurnPersona(turn_id=assistant.id, **result["persona"]))
         if result.get("style"):

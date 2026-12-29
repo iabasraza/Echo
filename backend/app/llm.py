@@ -15,6 +15,14 @@ class Citation(BaseModel):
     quote: str = Field(min_length=1, max_length=500)
 
 
+class TurnPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    language: Literal["english", "urdu", "roman_urdu"]
+    kind: Literal["conversation", "present", "recall", "mixed"]
+    intent: Literal["chat", "continue", "switch", "listen", "close"]
+    recall_query: str | None
+
+
 class ModelAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     answer: str = Field(min_length=1, max_length=8000)
@@ -40,6 +48,8 @@ class SupportVerdict(BaseModel):
 
 class LLMProvider(Protocol):
     model: str
+
+    def plan(self, instructions: str, context: str) -> TurnPlan: ...
 
     def generate(self, instructions: str, context: str) -> ModelAnswer: ...
 
@@ -86,6 +96,9 @@ class OpenAIProvider:
         self.model = settings.model
         self.transport = transport
         self.sleep = sleep
+
+    def plan(self, instructions: str, context: str) -> TurnPlan:
+        return self._request(instructions, context, TurnPlan, "echo_turn_plan")
 
     def generate(self, instructions: str, context: str) -> ModelAnswer:
         return self._request(instructions, context, ModelAnswer, "echo_grounded_reply")

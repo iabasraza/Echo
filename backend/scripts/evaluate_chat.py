@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from fastapi.testclient import TestClient
 
-from app.llm import ModelAnswer, SupportVerdict
+from app.llm import ModelAnswer, SupportVerdict, TurnPlan
 from app.main import create_app
 from app.retrieval import LocalEmbeddings
 
@@ -58,6 +58,9 @@ class LocalModel:
     def __init__(self, path):
         self.path = path
         self.model = path.name
+
+    def plan(self, instructions, context):
+        return self._request(instructions, context, TurnPlan)
 
     def generate(self, instructions, context):
         return self._request(instructions, context, ModelAnswer)

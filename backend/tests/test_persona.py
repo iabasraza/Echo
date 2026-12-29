@@ -17,6 +17,12 @@ class Provider:
         self.instructions = []
         self.reviews = []
 
+    def plan(self, instructions, context):
+        message = json.loads(context)["message"]
+        kind = "recall" if message == "Who said hi?" else "conversation"
+        intent = "listen" if message == "I had a long day" else "chat"
+        return dict(kind=kind, intent=intent, language="english", recall_query=None)
+
     def generate(self, instructions, context):
         data = json.loads(context)
         self.calls.append(data)

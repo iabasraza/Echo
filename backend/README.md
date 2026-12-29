@@ -358,9 +358,9 @@ review persistence, conflict handling, and transaction rollback.
 
 ## Sixth checkpoint: LLM integration and RAG
 
-The flow is question → semantic retrieval → bounded prompt → model reply →
-source validation. `app/llm.py` defines the provider interface and an OpenAI
-Responses API adapter. `app/chat.py` selects prompt context and validates citations.
+The [conversation engine](#conversation-engine) decides when to retrieve
+history. `app/llm.py` defines the provider interface and an OpenAI Responses API
+adapter. `app/chat.py` coordinates generation and verification.
 `app/prompts/grounded_chat.txt` contains the grounding and uncertainty instructions.
 
 ### Configure and ask a question
@@ -419,8 +419,8 @@ with missing citations, unknown message IDs, or quotes outside the supplied
 excerpts. Citation lists are deduplicated. This verifies provenance only, not
 semantic entailment or completeness of every historical claim.
 
-For stateless requests, empty retrieval returns a fixed uncertainty statement
-without contacting the provider (`model=null`). Session requests can additionally
+After planning, empty retrieval skips recall generation and returns a localized
+reminder (`model=null` for a reminder alone). Session requests can additionally
 use live memory as described below. The model may also signal insufficient
 evidence after reading the passages. In either case status is
 `insufficient_evidence` and citations are empty. Model refusals return `refused`.
@@ -514,10 +514,9 @@ omission or truncation. The generated follow-up question is stored separately
 and appended to its assistant turn when preparing history, within that same cap.
 
 The topic is an English-stopword-filtered keyword label (up to 120 characters)
-from the latest substantive message. Its original query is retained internally.
-Recognised short English continuations (`Tell me more?`, `Why?`, `Continue`,
-`What about that?`, and a few similar forms) combine that query with the new
-message, bounded to 220 characters. `retrieval_query` exposes the query used.
+from the latest recall question. Its original query is retained internally.
+When planning identifies a historical continuation, retrieval combines that
+query with the new message, bounded to 220 characters. `retrieval_query` exposes the query used.
 This does not resolve arbitrary pronouns, languages, or complex topic changes.
 
 The model returns an optional `follow_up_question` field. The server suppresses
@@ -570,7 +569,7 @@ whether a generated claim follows logically from it or is true.
 The response's `live_memory_context` shows the memories supplied to the model.
 Older memories remain stored but may not be included by this recency policy.
 There is no semantic live-memory index yet. If both retrieved historical evidence
-and selected live memory are empty, return uncertainty without a provider call.
+and selected live memory are empty, Echo skips recall generation.
 Current-message assertions and old chat replies alone do not qualify as evidence.
 
 Browse `GET /profiles/{profile_id}/live-memories` with `active`, `limit`, and
@@ -636,7 +635,7 @@ Creating a separate profile allows a separate configuration.
 
 5. Submit a normal stateless or session `/chat` request. Answered model replies
    return a `style` snapshot of the revision/settings requested. This does not
-   certify that the model followed them. Fixed local responses return `style=null`.
+   certify that the model followed them. Refusals and memory acknowledgements return `style=null`.
 
 PATCH merges only supplied settings. Empty/null fields, unknown keys, unsupported
 values, and sentence-like preferred words return 422. A stale revision returns
@@ -933,39 +932,40 @@ valid references and ignoring malformed ones. No hosted model request is made.
 
 See the [active development plan](../DEVELOPMENT_PLAN.md) for next steps.
 
-## Greetings and casual conversation
+## Conversation engine
 
-`POST /chat` answers a purely social message (a greeting, check-in, thanks,
-farewell, mood, joke request or emoji) with `status: "casual"`. It needs no
-imported history or index. When the profile's reviewed style is enabled it is
-applied, and the settings used are stored with the turn.
+API 0.12 keeps the `POST /chat` input and status values. Aside from explicit
+memory saves, the provider first receives the message, up to eight recent turns
+within the existing 4,000-character budget and the previous kind of reply.
+The structured plan identifies ordinary conversation, a simulated present,
+recall or a mixed request, plus intent and language. No transcript retrieval
+runs for purely conversational replies. Explicit saves still stay local.
 
-The router in `app/casual.py` recognizes complete English, Roman Urdu, Urdu
-and mixed-language messages, including requests to vent and invitations to
-discuss selected general subjects. Unrecognized messages and mixed questions
-such as "hi, when did we study Python?" still require evidence.
+- `app/context.py` bounds history and gathers evidence. Mixed questions use
+  the original words of the recall request when the planner identifies a
+  matching span. Otherwise retrieval uses the full user message.
+- `app/generation.py` applies the same reviewed voice to both parts. A
+  simulated day can continue over the last two conversational exchanges.
+  Recent turns supply context only. With no history or insufficient evidence,
+  Echo acknowledges the gap in the selected language and can ask for a reminder.
+  Existing imports still require a current index for recall.
+- `app/claims.py` checks generated conversation for unsupported personal claims.
+  It validates historical and live quotes against their respective sources
+  and independently checks the recall text against those quotes. A failed
+  check returns 502 before either part is persisted. A typical reply takes
+  three model calls, or five for a mixed reply with evidence.
+- `status=casual` covers the conversational part alone. In mixed replies
+  `answered` or `insufficient_evidence` describes the recall part. The added
+  `conversational_length` counts Unicode code points in the opening conversational
+  text. The browser separates this from the sourced answer or reminder. A
+  `turn_contexts` table stores the boundary, kind and intent for session replies.
+  Startup creates the table without changing existing turns.
 
-In a session, "tell me more" or "aur batao" can continue a social exchange.
-A single-word choice such as "coffee" can answer Echo's last stored social
-question ("chai ya coffee?"). Client-supplied recent turns cannot enable this.
-Switching subjects starts fresh. A mood change after a general discussion
-drops that discussion from social context. Thanks and farewells close the
-exchange and suppress the separate follow-up question. The historical topic
-remains available for later grounded follow-ups such as "phir kya hua?".
-
-Casual generation receives the message, intent, reviewed style and up to two
-recent social exchanges. It gets no transcript excerpts or saved memories.
-Replies carrying citations are rejected. A second model call reviews the answer
-and follow-up. A separate phrase check blocks common unsupported claims about
-shared events, relatives, pets and other personal details even if the model
-approves them. Failed validation returns HTTP 502 and saves no exchange.
-
-Both checks have limits. The phrase check can reject harmless wording and miss
-paraphrases. The model can still invent details, ignore style or put questions
-inside its answer. Casual replies are not a source of verified facts.
-
-Run `python -m pytest -q tests/test_chat.py` for endpoint coverage. The optional
-MLX test uses `ECHO_TEST_MLX_MODEL` and checks negation in historical evidence.
+The planner and reviewers can make mistakes. A separate output guard can also
+reject benign wording. Generated scenes never become imported sources or live
+memories. Test with `python -m pytest -q tests/test_chat.py`. Set
+`ECHO_TEST_MLX_MODEL` to a local MLX model directory to also check English,
+Roman Urdu and Urdu planning and a historical negation with real inference.
 
 ## Conversation persona
 

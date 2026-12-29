@@ -28,6 +28,9 @@ class Provider:
     def verify(self, instructions, context):
         return {"verdict": "supported"}
 
+    def plan(self, instructions, context):
+        return dict(kind="recall", intent="chat", language="english", recall_query=None)
+
     def generate(self, instructions, context):
         data = json.loads(context)
         self.contexts.append(data)
@@ -205,13 +208,17 @@ def test_style_changes_presentation_context_not_historical_evidence(setup):
 
 
 @pytest.mark.parametrize("mode", ["uncertain", "refuse"])
-def test_fixed_uncertainty_and_refusal_are_not_marked_styled(setup, mode):
+def test_reminder_uses_reviewed_language_and_refusal_is_unstyled(setup, mode):
     client, pid, _, provider = setup
     client.post(f"/profiles/{pid}/memories/index")
-    configure(client, pid, enabled=True)
+    configure(client, pid, enabled=True, language="roman_urdu")
     provider.mode = mode
-    response = chat(client, pid)
-    assert response.status_code == 200 and response.json()["style"] is None
+    response = chat(client, pid).raise_for_status().json()
+    if mode == "uncertain":
+        assert response["style"]["settings"]["language"] == "roman_urdu"
+        assert "yaad" in response["answer"]
+    else:
+        assert response["style"] is None
 
 
 def test_session_turn_keeps_style_snapshot_used_during_generation(setup):

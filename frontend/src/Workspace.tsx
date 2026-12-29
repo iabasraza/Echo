@@ -232,10 +232,11 @@ export default function Workspace({
                 <article key={turn.id} className={`turn ${turn.role}`}>
                   <p className="speaker">
                     {turn.role === "user" ? "YOU" : "ECHO"}
-                    {turn.persona && " · AI SIMULATION"}
+                    {(turn.persona || !!turn.conversational_length) &&
+                      " · AI SIMULATION"}
                     {turn.status === "memory_saved" && " · MEMORY SAVED"}
                   </p>
-                  <div className="turn-content">{turn.content}</div>
+                  <TurnContent turn={turn} />
                   {turn.follow_up_question && (
                     <p className="follow-up">{turn.follow_up_question}</p>
                   )}
@@ -278,9 +279,7 @@ export default function Workspace({
             <textarea
               id="message"
               placeholder={
-                session
-                  ? "Message Echo…"
-                  : "Create a new chat to begin…"
+                session ? "Message Echo…" : "Create a new chat to begin…"
               }
               maxLength={220}
               value={message}
@@ -390,4 +389,24 @@ export default function Workspace({
       </div>
     </>
   );
+}
+
+// The API counts Unicode code points, while JS string indices count UTF-16 units.
+function TurnContent({ turn }: { turn: Turn }) {
+  const boundary = turn.conversational_length;
+  if (boundary && turn.status !== "casual") {
+    const text = Array.from(turn.content);
+    return (
+      <>
+        <div className="turn-content">{text.slice(0, boundary).join("")}</div>
+        <p className="speaker">
+          {turn.status === "answered" ? "FROM SOURCES" : "UNCONFIRMED"}
+        </p>
+        <div className="turn-content">
+          {text.slice(boundary).join("").trimStart()}
+        </div>
+      </>
+    );
+  }
+  return <div className="turn-content">{turn.content}</div>;
 }

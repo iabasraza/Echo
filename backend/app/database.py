@@ -212,3 +212,12 @@ class TurnPersona(Base):
     turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id", ondelete="CASCADE"), primary_key=True)
     revision: Mapped[int]
     habits: Mapped[dict] = mapped_column(JSON)
+
+
+class TurnContext(Base):
+    """Track the boundary between generated conversation and checked recall."""
+    __tablename__ = "turn_contexts"
+    turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str]
+    intent: Mapped[str]
+    conversational_length: Mapped[int]

@@ -34,6 +34,7 @@ remains pending.
 | Conversation continuity | Implemented; model behavior mocked | Persistent sessions/turns, topic-aware short follow-ups, question cooldown, explicit live memory and retraction |
 | Style profiles | Implemented; generation mocked | Speaker-scoped statistics, reviewed settings, prompt integration, turn snapshots, local diagnostics |
 | Conversation persona | Phase 8 complete | Review nine conversation habits with examples and separately approve personal forms of address |
+| Conversation engine | Phase 9 complete | Continue a simulated day, recall shared history and inspect the sources behind a mixed answer |
 | Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
@@ -337,14 +338,17 @@ Session requests additionally return `session_id`, `session_revision`, `topic`,
 `retrieval_query`, `follow_up_question`, `live_citations`, `live_memory_context`,
 and `saved_memory_ids`. Live citations point to new user statements, not imports.
 
-- No passages above the threshold and no selected live memories: return
-  `insufficient_evidence` without a model call.
-- Retrieved passages do not answer the question: the model can signal insufficient
-  evidence, which produces a fixed uncertainty reply without citations.
+- Each ordinary message starts with a structured planning call using bounded
+  recent conversation. Casual replies can invent a present-day detail and
+  continue it. Generated scenes never enter the evidence index.
+- Ask "How was your day and where did we first meet?" to get both parts in one
+  message. Echo reviews each part separately. **Inspect sources** applies to
+  the recall portion. Without enough evidence, Echo returns
+  `insufficient_evidence` with a localized reminder and no citations.
 - An answered reply must cite retrieved historical message IDs or selected live
   memory IDs with exact quotes from supplied evidence. Invalid or missing
   citations return 502. The two source types use separate citation arrays.
-- After exact quotes pass validation, a second call to the configured model checks whether
+- After exact quotes pass validation, a separate call to the configured model checks whether
   the citations support every factual claim in the answer and follow-up. It receives the
   draft, question, retrieval query, retrieved excerpts, selected live memories, and citations.
   An unsupported or uncertain verdict returns HTTP 502 before Echo saves the exchange.
@@ -429,9 +433,9 @@ aliases contribute to the ranking. Rarer matches count more, with recency breaki
 ties and filling remaining slots. Up to 20 statements and 4,000 characters reach
 the model. Existing saves become searchable automatically on startup.
 
-The topic is a simple keyword label from the latest substantive user message.
-Recognised English continuations such as `Tell me more?` reuse its retrieval
-query; this is a heuristic, not general reference resolution. Follow-up questions
+The topic is a keyword label from the latest recall request. When the planner
+recognizes a historical follow-up, retrieval also uses the earlier query.
+Continuing a fictional scene leaves that historical topic intact. Follow-up questions
 are a separate response field: they are optional, suppressed after uncertainty,
 refusals and memory acknowledgements, and rate limited to allow at least two
 intervening session exchanges. Normalized duplicates of the last ten follow-ups
@@ -499,8 +503,8 @@ semantic similarity, or factual grounding.
 Only enabled, reviewed settings reach the generation prompt. Raw style samples,
 statistics, phrases and the analyzed speaker's name are not forwarded as style
 context. Optional vocabulary is a diction hint, not evidence or permission to add
-facts. Citation quotes are never rewritten for style. Fixed uncertainty, refusal
-and memory-save messages remain neutral. Style similarity of actual hosted-model
+facts. Citation quotes are never rewritten for style. Reminders respect language
+and address settings. Refusals and memory-save messages remain neutral. Style similarity of actual hosted-model
 replies is still unverified; tests use mocked generation and synthetic comparisons.
 
 ## Summaries and reference review
@@ -693,9 +697,9 @@ Echo/
 
 ## Current limits and next steps
 
-- Phase 8 is complete. Phase 9 will unify the conversation engine. It still
-  separates recognized social messages from evidence-based questions. Open-ended
-  simulation and hosted-model evaluation remain planned.
+- Phases 8 and 9 are complete. Phase 10 will retrieve examples of how the
+  selected speaker responds, separately from factual search. Mood state,
+  temporary chats and hosted-model evaluation remain planned.
 - Semantic results rank similarity; scores are not evidence that an answer is
   true. `min_score` can suppress weak matches but cannot reliably detect every
   question without an answer. Validate retrieval on your own examples before RAG.

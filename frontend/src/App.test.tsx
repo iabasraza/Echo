@@ -281,3 +281,26 @@ test("chat identifies simulated replies and links to persona setup", async () =>
     await screen.findByText(/Import a transcript with two participants/),
   ).toBeVisible();
 });
+
+test("separates an invented scene from the source-backed part of a mixed turn", async () => {
+  const scene = "I picked up a book 📚";
+  turns = [
+    {
+      id: "a2",
+      role: "assistant",
+      content: scene + "\n\nAt the library.",
+      conversational_length: Array.from(scene).length,
+      status: "answered",
+      citations: [
+        { message_id: "msg1", quote: "We first met at the library." },
+      ],
+      live_citations: [],
+    },
+  ];
+  const user = await openChat();
+  expect(await screen.findByText(scene)).toBeVisible();
+  expect(screen.getByText("FROM SOURCES")).toBeVisible();
+  expect(screen.getByText("At the library.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Inspect 1 source/ }));
+  expect(screen.getByText(/We first met at the library/)).toBeVisible();
+});

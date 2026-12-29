@@ -18,6 +18,7 @@ export interface Turn {
   id: string;
   role: string;
   content: string;
+  conversational_length?: number;
   citations: Citation[];
   live_citations: Citation[];
   follow_up_question: string | null;

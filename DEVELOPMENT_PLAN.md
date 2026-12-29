@@ -14,11 +14,11 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 - **Verified.** Reversing roles changes the sample. Other speakers cannot supply the selected person's replies. Previews save nothing. Only enabled, reviewed choices guide generation after a restart.
 
 ### Phase 9 - Give every message a natural reply
-**Planned.** Replace the split between fixed social phrases and historical search with a shared conversation engine. Keep the chat endpoint compatible while extracting context assembly, generation and claim checking.
+**Complete.** The chat endpoint now uses a shared conversation engine. It plans each reply from the message and recent turns, then builds context, generates the reply and checks claims separately.
 
-- Treat current conversation, fictional present and historical recall as distinct kinds of information within one reply. Apply the same reviewed voice throughout.
-- Allow a fictional answer to "How was your day?" and continue it coherently. For "Where did we first meet?" use evidence or ask naturally for a reminder. Handle both requests in a single turn.
-- **Acceptance.** Paraphrases in English, Urdu and Roman Urdu work without a phrase list. No invented event becomes evidence. Exact source quotes remain inspectable even when the answer is informal.
+- **Conversation.** Echo can invent a small detail about its day and continue the scene. The same reviewed voice guides conversation and historical recall.
+- **Mixed questions.** Ask about today and a first meeting together. Echo checks the historical part against sources or asks for a reminder. The browser separates the two parts and shows exact source quotes.
+- **Acceptance.** English, Urdu and Roman Urdu paraphrases use model planning without a phrase list. Generated scenes stay out of the evidence index. Both parts pass review before a turn is saved.
 
 ## Context and mood
 

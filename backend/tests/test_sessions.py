@@ -21,6 +21,7 @@ class ConversationProvider:
 
     def __init__(self):
         self.contexts = []
+        self.plans = []
         self.fail = False
         self.question = None
         self.launder_live = False
@@ -28,6 +29,11 @@ class ConversationProvider:
 
     def verify(self, instructions, context):
         return {"verdict": "supported"}
+
+    def plan(self, instructions, context):
+        self.plans.append(json.loads(context))
+        intent = "continue" if self.plans[-1]["message"].rstrip("?") == "Tell me more" else "chat"
+        return dict(kind="recall", intent=intent, language="english", recall_query=None)
 
     def generate(self, instructions, context):
         data = json.loads(context)
@@ -351,6 +357,7 @@ def test_retraction_excludes_history_topics_and_prior_answers(setup):
         before = len(provider.contexts)
         assert ask(client, pid, session_id, 1, "Tell me more", min_score=0).is_success
         assert len(provider.contexts) == before + 1
+        assert provider.plans[-1]["recent_turns"] == []
         assert "lahore" not in json.dumps(provider.contexts[-1]).lower()
         assert provider.contexts[-1]["recent_turns"] == []
 

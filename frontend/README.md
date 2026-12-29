@@ -78,20 +78,23 @@ using day-first dates. It contains fictional messages. Click **Build search
 index**; the first nonempty build may download the local embedding model.
 Open **Transcript** and search for `functions`. Rebuild after new imports.
 
-Normal grounded answers require the server's model configuration. With no key,
-an evidence-backed question produces a clear error and retains your draft.
-Questions with no supporting evidence may receive the backend's fixed
-uncertainty reply without a provider call. Mocked-provider testing remains the
-chosen approach for now.
+Ordinary chat requires the server's model configuration, including the initial
+planning step. With no key, the workspace shows an error and retains your draft.
+Explicit memory saves still work locally.
 
 ## Evidence and limits
+
+Try a mixed request such as “How was your day and where did we first meet?”
+Echo labels the conversational part as an AI simulation. **From sources**
+marks the recall portion when it has citations. **Unconfirmed** marks a
+reminder when Echo lacks evidence. The split survives a reload.
 
 **Inspect sources** displays the saved exact quotes and IDs from a reply,
 labelled as imported message or live memory. It does not display the whole
 surrounding transcript or treat a quote as a guarantee of factual correctness.
 Saved quotes describe the evidence at reply time; memories may later be retracted.
 
-Twenty-one tests cover explicit memory requests, stored-turn display, source quotes,
+Frontend tests cover explicit memory requests, stored-turn display, source quotes,
 retraction, provider failure drafts, conflict revisions, file-to-JSON submission,
 browsing without an empty query, error normalization, and multi-page evidence.
 Review tests additionally cover explicit style enablement, retained drafts, stale

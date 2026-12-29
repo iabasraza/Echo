@@ -62,7 +62,7 @@ export HF_HUB_OFFLINE=1
 mlx_python="$(command -v python3)"
 model="$HOME/.cache/huggingface/hub/models--mlx-community--Qwen3-4B-Instruct-2507-4bit/snapshots/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
 out="$(mktemp -d)"
-.venv/bin/python -m scripts.fidelity.run --ref bb3cb5d --model "$model" \
+.venv/bin/python -m scripts.fidelity.run --ref a1e879d --model "$model" \
   --mlx-python "$mlx_python" --output "$out/baseline.json"
 .venv/bin/python -m scripts.fidelity.run --ref worktree --model "$model" \
   --mlx-python "$mlx_python" --output "$out/candidate.json"

@@ -27,6 +27,7 @@ function setup(initial = "pending", speakers = ["Ali", "Sara"]) {
     if (options.method !== "GET") writes.push({ path, body });
     const json = Response.json;
     if (path === base + "/preparation") {
+      if (options.method === "DELETE") stage = "pending";
       if (options.method === "POST" && stage !== "ready") stage = "running";
       return json({
         state: stage,
@@ -182,4 +183,19 @@ test("a stopped server leaves a resume action and never reuploads the transcript
   );
   expect(await screen.findByRole("progressbar")).toHaveValue(25);
   expect(flow.writes).toEqual([{ path: base + "/preparation", body: {} }]);
+});
+
+test("cancelling preparation keeps the import available to resume", async () => {
+  const flow = setup("running");
+  await flow.user.click(
+    await screen.findByRole("button", { name: "Cancel preparation" }),
+  );
+  await flow.user.click(
+    await screen.findByRole("button", { name: "Resume preparation" }),
+  );
+  expect(await screen.findByRole("progressbar")).toBeVisible();
+  expect(flow.writes.map((entry) => entry.path)).toEqual([
+    base + "/preparation",
+    base + "/preparation",
+  ]);
 });

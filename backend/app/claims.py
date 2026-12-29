@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from app.casual import PRESSURE, normalized_words, personal_claim
 from app.context import Evidence
 from app.grounding import contradicts_sources
+from app.observability import work
 from app.llm import LLMError, LLMProvider, ModelAnswer, ModelRefused, SupportVerdict
 
 
@@ -22,6 +23,8 @@ class UnsupportedConversation(LLMError):
 
 def check(provider: LLMProvider, instructions: str, review: dict) -> bool:
     try:
+        if stats := work.get():
+            stats.provider_calls += 1
         verdict = provider.verify(instructions, json.dumps(review, ensure_ascii=False))
         return SupportVerdict.model_validate(verdict).verdict == "supported"
     except (ModelRefused, ValidationError) as error:

@@ -1,17 +1,20 @@
 """Prepare imported history without keeping a browser request open."""
 
 import logging
+from dataclasses import dataclass
 from threading import Lock
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from filelock import Timeout
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.api import SessionDependency, require_profile
 from app.database import Conversation, Profile, ProfilePersona, SemanticIndex
 from app.llm import OpenAIProvider
-from app.retrieval import RetrievalService, source_fingerprint
+from app.observability import work
+from app.retrieval import IndexRequired, RetrievalService, source_fingerprint
 
 router = APIRouter(prefix="/profiles/{profile_id}", tags=["Chat setup"])
 logger = logging.getLogger(__name__)
@@ -25,13 +28,26 @@ class PreparationStatus(BaseModel):
     target_speaker: str | None = None
 
 
+@dataclass
+class Job:
+    completed: int = 0
+    total: int = 0
+    cancelled: bool = False
+    publishing: bool = False
+
+
+class Cancelled(IndexRequired):
+    """Abort before publishing and use the normal snapshot cleanup path."""
+
+
 class Preparation:
     """Only progress lives in memory. The published snapshot decides readiness after restart."""
 
     def __init__(self, retrieval: RetrievalService):
         self.retrieval = retrieval
         self.lock = Lock()
-        self.running: dict[str, tuple[int, int]] = {}
+        self.capacity = 4
+        self.running: dict[str, Job] = {}
         self.failed: set[str] = set()
 
     def ready(self, session, profile_id):
@@ -49,8 +65,8 @@ class Preparation:
         if not session.scalar(select(Conversation.id).where(Conversation.profile_id == profile_id).limit(1)):
             return "empty", 0, 0
         with self.lock:
-            if profile_id in self.running:
-                return "running", *self.running[profile_id]
+            if job := self.running.get(profile_id):
+                return "running", job.completed, job.total
             failed = profile_id in self.failed
         if self.ready(session, profile_id):
             return "ready", 0, 0
@@ -58,29 +74,59 @@ class Preparation:
             return ("failed" if failed else "pending"), 0, 0
         with self.lock:
             if profile_id not in self.running:
-                self.running[profile_id] = (0, 0)
+                if len(self.running) >= self.capacity:
+                    raise HTTPException(429, "Preparation queue full. Retry shortly.", headers={"Retry-After": "5"})
+                self.running[profile_id] = Job()
                 self.failed.discard(profile_id)
                 tasks.add_task(self.build, profile_id)
-            return "running", *self.running[profile_id]
+            job = self.running[profile_id]
+            return "running", job.completed, job.total
+
+    def cancel(self, profile_id):
+        with self.lock:
+            job = self.running.get(profile_id)
+            if job and not job.publishing:
+                job.cancelled = True
 
     def build(self, profile_id):
+        job = self.running[profile_id]
+        result = "skipped"
+
         def progress(completed, total):
             with self.lock:
-                self.running[profile_id] = (completed, total)
+                if job.cancelled:
+                    raise Cancelled()
+                job.completed, job.total = completed, total
+                job.publishing = completed == total
 
         try:
             # A second worker may have finished or the profile may have been
             # deleted while waiting for the shared snapshot lock.
-            with self.retrieval.build_lock:
+            while True:
+                with self.lock:
+                    if job.cancelled:
+                        raise Cancelled()
+                try:
+                    acquired = self.retrieval.build_lock.acquire(timeout=0.2)
+                    break
+                except Timeout:
+                    continue
+            with acquired:
                 with self.retrieval.database.sessions() as session:
                     if not session.get(Profile, profile_id) or self.ready(session, profile_id):
                         return
                 self.retrieval.build(profile_id, progress=progress)
+                result = "published"
+        except Cancelled:
+            result = "cancelled"
         except Exception:
+            result = "failed"
             logger.error("Chat preparation failed. Retry from the workspace.")
             with self.lock:
                 self.failed.add(profile_id)
         finally:
+            if stats := work.get():
+                stats.preparation_result = result
             with self.lock:
                 self.running.pop(profile_id, None)
 
@@ -108,3 +154,10 @@ def inspect_preparation(profile_id: str, request: Request, session: SessionDepen
 def prepare(profile_id: str, request: Request, session: SessionDependency,
             tasks: BackgroundTasks) -> PreparationStatus:
     return status(profile_id, request, session, tasks)
+
+
+@router.delete("/preparation", status_code=202)
+def cancel_preparation(profile_id: str, request: Request, session: SessionDependency) -> PreparationStatus:
+    require_profile(session, profile_id)
+    request.app.state.preparation.cancel(profile_id)
+    return status(profile_id, request, session)

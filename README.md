@@ -40,7 +40,7 @@ remains pending.
 | Conversation mood | Phase 11 complete | Adapt pace, humor and initiative per chat, with gradual recovery and reset controls |
 | Web interface | Phase 13 complete | Guided upload, speaker confirmation, background preparation and persona review. Chat opens first, with archive and settings in Tools |
 | Conversation evaluation | Phase 14 release held | [Local model comparison](output/evaluation/report.md) across four language groups with [offline human review](output/evaluation/review.html) |
-| Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
+| Deployment readiness | Phase 15 verified locally | [Operating limits, measurements, restore and rollback](backend/README.md#phase-15-local-operations) · Remote release pending |
 
 See [Tests](#tests) for the current verification commands.
 The frontend suite covers explicit saves, source display, retraction, provider
@@ -263,7 +263,7 @@ startup because it would otherwise include raw URLs. Unexpected errors return a
 generic JSON response; Uvicorn exception details and retrieval errors are redacted.
 Third-party/custom process logging is outside this request-log contract.
 
-The [Checks workflow](https://github.com/abbasrazaswe/Echo/actions/workflows/checks.yml)
+The [Checks workflow](https://github.com/iabasraza/Echo/actions/workflows/checks.yml)
 runs on pushes to `main`, pull requests, and manual dispatch. Separate jobs run
 Python 3.12 tests plus `pip check`, and Node 24 `npm ci`, UI tests, TypeScript, and
 the production build. Actions are pinned to commit hashes; workflow permissions
@@ -774,7 +774,7 @@ Echo/
   question without an answer. Validate retrieval on your own examples before RAG.
 - The local embedding model is primarily suitable for English. The small multilingual
   comparison exposed unreliable replies. More independent examples and human review are needed.
-- Browser setup prepares history in the background. The direct index API is
+- Browser setup prepares history in the background. Use **Cancel preparation** to stop after the current batch and **Resume preparation** to restart from the saved import. The direct index API is
   synchronous. A server restart can require rebuilding from the saved import.
   Historical search returns 409 for a missing or stale index. SQLite remains
   the source of truth.

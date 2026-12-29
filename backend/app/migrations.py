@@ -16,6 +16,7 @@ def allow_undated(engine, path):
             return
         # SQLite's online backup captures a consistent pre-migration database.
         backup = path.with_name(f'{path.stem}.pre-undated-{uuid4().hex[:8]}.db')
+        backup.touch(mode=0o600, exist_ok=False)
         with sqlite3.connect(backup) as target:
             db.backup(target)
         db.execute('PRAGMA foreign_keys=OFF')

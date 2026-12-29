@@ -12,29 +12,29 @@ type Status = {
 export function usePreparation(base: string) {
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState("");
-  const [request, setRequest] = useState({ start: false });
+  const [request, setRequest] = useState({ method: "GET" });
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: number;
-    async function check(start: boolean) {
+    async function check(method: string) {
       try {
         const result = await api<Status>(
           base + "/preparation",
-          start ? {} : undefined,
-          start ? "POST" : "GET",
+          method === "POST" ? {} : undefined,
+          method,
           controller.signal,
         );
         if (controller.signal.aborted) return;
         setStatus(result);
         if (result.state === "running") {
-          timer = window.setTimeout(() => check(false), 1000);
+          timer = window.setTimeout(() => check("GET"), 1000);
         }
       } catch (e) {
         if (!controller.signal.aborted) setError(errorText(e));
       }
     }
-    void check(request.start);
+    void check(request.method);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
@@ -48,9 +48,15 @@ export function usePreparation(base: string) {
         (previous) =>
           previous && { ...previous, state: "running", completed: 0, total: 0 },
       );
-    setRequest({ start });
+    setRequest({ method: start ? "POST" : "GET" });
   }
-  return { status, error, refresh };
+  return {
+    status,
+    error,
+    refresh,
+    cancelling: request.method === "DELETE",
+    cancel: () => setRequest({ method: "DELETE" }),
+  };
 }
 
 export type Preparation = ReturnType<typeof usePreparation>;
@@ -90,6 +96,16 @@ export function PreparationNotice({
         </span>
         <progress aria-label="History preparation" max="100" value={percent} />
         {percent !== undefined && <span>{percent}%</span>}
+        {percent !== 100 && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={preparation.cancel}
+            disabled={preparation.cancelling}
+          >
+            {preparation.cancelling ? "Cancelling…" : "Cancel preparation"}
+          </button>
+        )}
       </div>
     );
   }

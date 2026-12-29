@@ -8,6 +8,8 @@ import httpx
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from app.observability import work
+
 
 class Citation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -124,6 +126,8 @@ class OpenAIProvider:
         }
         with httpx.Client(timeout=self.settings.timeout_seconds, transport=self.transport, trust_env=False) as client:
             for attempt in range(2):
+                if attempt and (stats := work.get()):
+                    stats.provider_retries += 1
                 try:
                     response = client.post(
                         "https://api.openai.com/v1/responses", json=body,

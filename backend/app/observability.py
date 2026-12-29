@@ -1,5 +1,7 @@
 """Bounded request metadata only: never record transcript text or raw URLs."""
 import asyncio
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
 import json
 import logging
 import sys
@@ -11,6 +13,22 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 logger = logging.getLogger('echo.requests')
+
+
+@dataclass
+class Work:
+    provider_calls: int = 0
+    provider_retries: int = 0
+    embedding_batches: int = 0
+    embedded_texts: int = 0
+    preparation_result: str = ""
+
+    def counts(self):
+        return {key: value for key, value in asdict(self).items() if value}
+
+
+# The mutable counter follows Starlette's thread-pool context for this request only.
+work: ContextVar[Work | None] = ContextVar("echo_work", default=None)
 
 
 class RequestHandler(logging.Handler):
@@ -32,6 +50,7 @@ class RequestFormatter(logging.Formatter):
             'status': record.http_status,
             'duration_ms': record.duration_ms,
             'outcome': record.outcome,
+            **record.work_counts,
         }, ensure_ascii=True)
 
 
@@ -71,6 +90,8 @@ class RequestLoggingMiddleware:
             return
         request_id = uuid4().hex
         scope.setdefault('state', {})['request_id'] = request_id
+        counters = Work()
+        token = work.set(counters)
         started = perf_counter()
         status = 500
         outcome = 'completed'
@@ -98,6 +119,7 @@ class RequestLoggingMiddleware:
             outcome = 'error'
             raise
         finally:
+            work.reset(token)
             route = scope.get('route')
             method = scope.get('method', '')
             logger.info('http_request', extra={
@@ -107,4 +129,5 @@ class RequestLoggingMiddleware:
                 'http_status': status,
                 'duration_ms': round((perf_counter() - started) * 1000, 2),
                 'outcome': outcome,
+                'work_counts': counters.counts(),
             })

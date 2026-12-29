@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app.casual import day_question, malformed_roman, practice_question, repeats_example, without_trailing_question
 from app.claims import UnsupportedConversation, check_conversation
 from app.llm import InvalidDraft, LLMError, LLMProvider, ModelAnswer, TurnPlan
+from app.observability import work
 from app.sessions import normalize_question
 from app.style import ARABIC_SCRIPT
 from app.voice import Voice
@@ -23,6 +24,8 @@ RECALL = (PROMPTS / "grounded_chat.txt").read_text()
 def plan_turn(provider: LLMProvider, message: str, history: list[dict], previous_kind: str | None) -> TurnPlan:
     context = {"message": message, "recent_turns": history, "previous_kind": previous_kind}
     try:
+        if stats := work.get():
+            stats.provider_calls += 1
         plan = TurnPlan.model_validate(provider.plan(PLAN, json.dumps(context, ensure_ascii=False)))
         letters = [char for char in message if char.isalpha()]
         if letters and all(ARABIC_SCRIPT.fullmatch(char) for char in letters):
@@ -75,6 +78,8 @@ def social_guidance(language: str, intent: str) -> str:
 
 def request_draft(provider: LLMProvider, instructions: str, payload: dict) -> ModelAnswer:
     try:
+        if stats := work.get():
+            stats.provider_calls += 1
         return ModelAnswer.model_validate(provider.generate(instructions, json.dumps(payload, ensure_ascii=False)))
     except ValidationError as error:
         raise InvalidDraft(502, "The model returned an invalid structured reply.") from error

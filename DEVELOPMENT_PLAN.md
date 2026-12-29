@@ -62,8 +62,8 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 - **Acceptance.** Complete human ratings for style and safety. Check for awkward phrasing, invented shared events and privacy leaks in fresh conversations before changing defaults.
 
 ### Phase 15 - Prepare for deployment
-**Planned.** Keep development local while the conversation design changes. Preserve token authentication, redacted diagnostics, backups, deletion and continuous integration.
+**Local checks passed. Release held.** The production build ran on loopback with a local model. Both mobile and desktop checks reached a first reply, searched the archive and cleared temporary chat on reload.
 
-- Measure time to first reply, provider calls and indexing cost before optimizing. Add bounded background jobs, cancellation, rate limits and monitoring that excludes message text.
-- Before any remote release, verify access isolation, HTTPS, secret handling, restore procedures, retention and deletion. Test migration from an existing SQLite database and document rollback.
-- **Acceptance.** Pass backend and frontend suites, production build, restore drill and deployment checks. Verify that no temporary chat enters logs, backups or search indexes. Release only after an explicit deployment decision.
+- **Operations.** Limit preparation to four jobs. Cancel and resume from the browser. Track request time, provider calls and embedding work without logging messages. Expensive routes have per-process rate limits.
+- **Recovery.** Verified local HTTPS and token checks, SQLite upgrades and rollback, backup restore, index rebuild and profile deletion. Temporary test messages stayed out of logs, backups and search.
+- **Release decision.** Complete Phase 14 human review. Verify the target host, access boundaries, TLS, secrets, retention and recovery before approving any remote release.

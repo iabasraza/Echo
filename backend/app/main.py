@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api import router
@@ -13,7 +13,7 @@ from app.observability import RequestLoggingMiddleware, configure_request_loggin
 from app.persona_api import router as persona_router
 from app.preparation import Preparation, router as preparation_router
 from app.retrieval import EmbeddingProvider, RetrievalService
-from app.security import ApiTokenMiddleware, load_api_token
+from app.security import ApiTokenMiddleware, RequestLimits, load_api_token, require_https
 from app.sessions import router as session_router
 from app.style import router as style_router
 
@@ -27,6 +27,10 @@ def create_app(
 ) -> FastAPI:
     env_path = Path(__file__).resolve().parents[1] / ".env"
     resolved_token = load_api_token(env_path) if api_token is None else api_token.strip()
+
+    https = require_https(env_path)
+    if https and not resolved_token:
+        raise ValueError("HTTPS mode requires ECHO_API_TOKEN.")
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -43,8 +47,9 @@ def create_app(
         finally:
             database.engine.dispose()
 
-    application = FastAPI(title="Echo API", version="0.16.0", lifespan=lifespan)
-    application.add_middleware(ApiTokenMiddleware, api_token=resolved_token)
+    application = FastAPI(title="Echo API", version="0.17.0", lifespan=lifespan,
+                          dependencies=[Depends(RequestLimits())])
+    application.add_middleware(ApiTokenMiddleware, api_token=resolved_token, require_https=https)
     application.add_middleware(RequestLoggingMiddleware)
     application.include_router(router)
     application.include_router(artifact_router)

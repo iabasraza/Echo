@@ -18,6 +18,7 @@ from app.database import ChunkTerm, Conversation, Database, Message, SemanticInd
 
 
 from app.lexical import lexical_candidates, terms
+from app.observability import work
 
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,9 @@ class RetrievalService:
         return removed
 
     def vectors(self, texts: list[str]) -> list[list[float]]:
+        if stats := work.get():
+            stats.embedding_batches += 1
+            stats.embedded_texts += len(texts)
         vectors = self.embedder.embed(texts)
         if len(vectors) != len(texts) or not vectors:
             raise ValueError("Embedding provider returned an invalid number of vectors")

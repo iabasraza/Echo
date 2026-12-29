@@ -1217,3 +1217,92 @@ The [Phase 14 protocol](scripts/fidelity/README.md) explains how to reproduce th
 [local comparison](../output/evaluation/report.md) and run the release checks.
 Normal tests use simulated providers. The opt-in comparison uses fictional profiles
 and an offline MLX worker, without a hosted key or changes to the user's database.
+
+## Phase 15 local operations
+
+Run API 0.17 with **one process per private workspace**. A single bearer token
+grants access to every profile in that workspace. For independent owners use
+separate instances, data directories and secrets. Profile selection alone does
+not enforce user access. Keep local development on loopback.
+
+### Work limits and monitoring
+
+The browser can start or rejoin up to four distinct preparation jobs per process.
+One builds at a time. A full queue returns 429 with a five-second retry hint.
+`DELETE /profiles/{profile_id}/preparation` requests cancellation. Poll GET until
+the job leaves `running`. A queued job can stop while waiting. An active job
+finishes its current embedding batch and discards the partial snapshot. Once
+publication begins, let it finish. Resume starts over from the saved import.
+The synchronous index endpoint runs separately and uses the same build lock.
+
+Each route has a rolling 60-second limit shared across profiles in the process.
+Chat allows 60 requests, imports and preparation starts each allow 30, forced
+index builds allow 12 and search allows 120. A 429 includes `Retry-After` in
+seconds. Polling and cancellation stay available. A restart clears the windows.
+
+The structured request log adds nonzero counts for `provider_calls` (planning,
+drafting and verification), `provider_retries`, `embedding_batches` and
+`embedded_texts`. For a preparation job, `duration_ms` includes background work
+and `preparation_result` reports published, skipped, failed or cancelled.
+Monitor 429s, 5xx responses, failed jobs and latency by route template.
+Keep request bodies, query strings, response text and authorization headers
+out of upstream logs too.
+
+The local Chromium drill imported six fictional messages and reviewed the
+speaker pair. The first temporary message used Qwen3 4B through the MLX CLI.
+Times below cover the first chat request and the background preparation request
+separately. Each profile used one local embedding batch of two chunks.
+
+| Viewport and first message | Baseline chat | Checked chat | Baseline preparation | Checked preparation | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 390 px greeting | 22.34 s | 24.67 s | 714 ms | 455 ms | 3 |
+| 1366 px booking question | 24.84 s | 29.42 s | 83 ms | 109 ms | 3 |
+
+Each row represents one run per build. Model startup, cache warmth and other
+local work affect these measurements. The CLI loads weights for each call.
+There were no hosted API charges. Production provider latency and cost require
+a separate measurement.
+
+### Restore and rollback
+
+1. Before an upgrade, stop writes and keep the current code revision and
+   dependency locks. From `backend/`, run
+   `python scripts/manage_data.py backup --dest data/backups/before-upgrade.db`.
+   Choose a fresh name each time. The command replaces its destination. Protect
+   backups as private data and expire them under the owner's retention policy.
+2. Restore into an **empty directory**. Run
+   `python scripts/manage_data.py --db data/backups/before-upgrade.db backup --dest data/restore/echo.db`.
+   Check that `PRAGMA integrity_check` returns `ok` and `PRAGMA foreign_key_check`
+   returns zero rows. Keep the original backup untouched.
+3. Stop Echo before swapping directories. Move the entire current
+   `data/profiles` directory to a private recovery location, including SQLite
+   sidecars and Chroma. Rename `data/restore` to `data/profiles`. Start on
+   loopback, allow the embedding model to cache, then resume preparation for
+   each profile. Check saved sessions, active and retracted memories, search
+   and citations before reopening writes. Reapply deletions since the backup.
+4. If validation fails, stop Echo, move the failed directory aside, restore the
+   previous code and dependencies, and put the matching pre-upgrade directory
+   back. If it was already migrated, restore the pre-upgrade backup into another
+   empty directory. Preserve any later writes for reconciliation.
+
+Run `python -m pytest -q tests/test_deployment.py tests/test_undated.py tests/test_retention.py tests/test_security_maintenance.py`
+to repeat the isolated restore, privacy, migration and deletion drills.
+The restore test checks both temporary input and output against request logs,
+a SQLite backup and rebuilt vector documents.
+
+### Remote release remains pending
+
+Set `ECHO_API_TOKEN` and `ECHO_REQUIRE_HTTPS=1` in the process environment or
+private backend `.env` for a TLS listener. This mode rejects HTTP including
+health probes. It requires a token at startup. For direct TLS use Uvicorn with
+`--no-proxy-headers --ssl-certfile <certificate> --ssl-keyfile <private-key>`.
+For TLS termination restrict access to a trusted proxy, allow forwarding only
+from its address and replace client-supplied forwarding headers. Serve the UI
+and API on the same secure origin. Keep tokens and provider keys server-side,
+apart from the user's bearer token entered in the tab.
+
+Local checks used a disposable certificate, verified the hostname and tested
+missing, incorrect and valid credentials. Before release repeat those checks
+against the intended host, confirm secret rotation and log redaction, exercise
+backup recovery and deletion, and verify isolation between owners. Complete
+the outstanding Phase 14 reviews and obtain an explicit deployment decision.

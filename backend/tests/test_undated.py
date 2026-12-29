@@ -130,6 +130,7 @@ def test_legacy_upgrade_preserves_rows_constraints_indexes_and_is_idempotent(tmp
             db.execute("INSERT INTO messages SELECT * FROM messages")
     backups=list(tmp_path.glob('legacy.pre-undated-*.db'))
     assert len(backups)==1
+    assert backups[0].stat().st_mode & 0o777 == 0o600
     with sqlite3.connect(backups[0]) as db:
         assert next(row for row in db.execute('PRAGMA table_info(messages)') if row[1]=='timestamp')[3] == 1
     database.engine.dispose()

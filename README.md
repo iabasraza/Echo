@@ -3,14 +3,14 @@
 Upload a conversation and choose whose replies Echo should model. Echo is an AI
 simulation. The [development plan](DEVELOPMENT_PLAN.md) tracks eight phases
 from personality review to deployment, including a fictional present, dynamic
-moods and temporary chat. **The current browser still saves every chat exchange.**
+moods and temporary chat. **New chats are temporary by default.**
 Saving individual facts for future chats is a separate choice.
 
 **Current stage:** a local React workspace connected to a working FastAPI backend.
 The backend parses WhatsApp exports and explicit undated speaker-labelled text,
 stores conversations in SQLite, and supports message browsing, keyword search,
 semantic retrieval, reviewable summaries and references, and JSON export.
-Chat sessions now persist turns, track a simple topic, and keep explicitly saved
+Saved sessions persist turns, track a simple topic, and keep explicitly saved
 live memory separate from imported history.
 Each profile can also analyze a speaker's writing patterns and apply reviewed
 presentation settings to model replies.
@@ -36,6 +36,7 @@ remains pending.
 | Conversation persona | Phase 8 complete | Review nine conversation habits with examples and separately approve personal forms of address |
 | Conversation engine | Phase 9 complete | Continue a simulated day, recall shared history and inspect the sources behind a mixed answer |
 | Reply examples | Phase 10 complete | Search the chosen pair’s replies for tone with separate approval and inspect examples independently of factual sources |
+| Chat retention | Phase 12 complete | Temporary by default, optional saved sessions and independent memory review, retraction and deletion |
 | Conversation mood | Phase 11 complete | Adapt pace, humor and initiative per chat, with gradual recovery and reset controls |
 | Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
@@ -106,11 +107,13 @@ Open [Echo workspace](http://127.0.0.1:5173/). Vite forwards API requests to
 FastAPI on the same browser origin. This is a local development setup; it is
 not a published deployment. The backend still serves its API docs on port 8001.
 
-1. Create or select a profile, then click **New chat**.
-2. Try a statement such as “I prefer studying in the evening”, select
-   **Save this message as live memory**, and save it. This uses no model key.
-3. Open **Memory** to inspect, retract, or restore the saved statement. Reload
-   the page to see that the selected profile, session, and stored turns return.
+1. Choose a profile. Start typing in the temporary chat or choose **Save chat**
+   before sending to keep this conversation locally. Reopen a saved chat from
+   the conversation menu. **+ New chat** always starts fresh.
+2. Type “I prefer studying in the evening”, select **Remember for future chats**,
+   and choose **Save memory**. This saves your statement locally without a model call.
+3. Open **Memory** to review, retract, restore or delete that statement.
+   Reloading opens a fresh temporary chat. Previously saved chats remain available.
 4. Choose **Import transcript**, select the transcript format and `.txt` file,
    then set the date order for WhatsApp or exact participant labels for undated
    text. Import and click **Build search index** after every new import.
@@ -119,15 +122,16 @@ not a published deployment. The backend still serves its API docs on port 8001.
    errors preserve your draft. Use **Inspect sources** below a cited reply to
    read the quoted evidence and distinguish historical messages from live memory.
 
-Only profile/session IDs are saved in localStorage. Transcripts, turns, and
-memories remain in backend storage; no API key belongs in the frontend.
+The browser stores only the selected profile ID in localStorage. SQLite holds
+imported transcripts, saved turns and explicitly remembered statements.
+Temporary chat stays in the tab. Keep provider keys on the server.
 The UI displays saved source quotes and identifiers, rather than full surrounding
 source records. The **Style** and **Review** tabs expose the existing style and
 artifact APIs; the API docs remain available for full endpoint inspection.
 
 ```sh
 cd frontend
-npm test          # 21 UI/API-client regression tests; mocked network responses
+npm test          # UI and API client tests with mocked network responses
 npm run build     # TypeScript checks and production assets in frontend/dist
 npm run preview   # Local build preview, still needs backend on port 8001
 ```
@@ -385,8 +389,8 @@ Unreviewed/rejected artifacts and people/event/topic candidates are not forwarde
 
 **External processing:** configured chat sends the question, bounded recent turns,
 retrieved excerpts, speaker labels/timestamps, and applicable reviewed summary hints
-to OpenAI. Session chat also includes selected active live memories and topic/follow-up
-context. Conversational generation can receive Echo’s simulated pace and humor.
+to OpenAI. Both browser modes can include selected active live memories.
+Saved sessions also supply topic and follow-up context. Conversational generation can receive Echo’s simulated pace and humor.
 With example sharing enabled, the conversational draft also receives
 up to 900 characters of original message text from the selected pair. Requests use `store:false`; this is not a claim of zero data retention.
 Source records and local vector indexes remain on your machine.
@@ -400,6 +404,21 @@ validated exchanges; explicit memory saves can be acknowledged without a model.
 **Verification:** provider requests/responses are mocked in tests. No live OpenAI
 call has been made for this checkpoint. A successful mocked test is not evidence
 of hosted-model access, output quality, or resistance to all prompt injections.
+
+## Temporary chat
+
+The browser holds up to four exchanges and the current mood in this tab.
+Closing the chat, switching chats or profiles, or reloading clears this context.
+Echo creates no session and saves no turns, mood, summaries or chat index.
+Provider processing still applies. The browser sends `temporary_context: {}`
+with the first `POST /chat`, then returns the previous response's
+`temporary_context` and `mood` alongside bounded `recent_turns`.
+This enables recall of approved profile memories even without a saved session.
+
+**Remember for future chats** applies only to the current draft. In temporary
+mode, this separate action sends only `{"content":"I prefer studying at night."}`
+to `POST /profiles/{profile_id}/live-memories`. It creates a searchable
+statement with no linked session or turn. To ask a question, send it separately.
 
 ## Persistent sessions and live memory
 
@@ -423,7 +442,7 @@ of hosted-model access, output quality, or resistance to all prompt injections.
    survive restarts. A stale revision returns 409; reload the session and check
    its saved turns before retrying a request whose response was lost.
 
-To save a new user statement explicitly, send a separate memory request:
+In a saved session, use a separate memory request to link the statement to its original user turn.
 
 ```json
 {
@@ -441,15 +460,16 @@ user/assistant pair and returns `memory_saved` locally, without retrieval or a
 provider call. If you also have a question, ask it in the next request.
 
 Active live memories are shared across sessions **within the same profile**;
-turn history remains session-specific. They carry `source=live` and a
-`source_turn_id` linking to the user statement. Assistant-generated text is never
+turn history remains session-specific. They carry `source=live`. Only statements
+from saved sessions have a `source_turn_id`. Assistant-generated text is never
 automatically saved as a fact. Recalled statements use a separate `live_citations`
 array with memory IDs and exact quotes. They are user assertions, not verified
 truth or evidence of an imported historical event.
 
 Browse `/profiles/{profile_id}/live-memories` and PATCH an item's path with
 `{"active":false}` to exclude it from future live evidence, or `true` to reactivate.
-Retraction starts fresh model context across the profile, including recent turns, topics and previous follow-up questions. Earlier turns and citations remain visible locally. Other active memories and imported transcripts remain eligible evidence. Restoring a memory makes its saved statement available again.
+DELETE the same item to remove the memory and its search terms permanently.
+Retracting or deleting an active memory resets recent context, topics and follow-up questions across the profile. Earlier turns and citations remain visible locally. Other active memories and imported transcripts remain eligible evidence. Restoring a memory makes its saved statement available again.
 Recall searches all active saved memories in the profile using the current question and,
 for brief follow-ups, the session topic. Shared words and supported Urdu/Roman Urdu
 aliases contribute to the ranking. Rarer matches count more, with recency breaking
@@ -614,8 +634,8 @@ the parser refuses to overwrite files.
 | GET | `/profiles/{profile_id}/sessions/{session_id}` | Read revision, topic, turn count and mood |
 | PATCH | `/profiles/{profile_id}/sessions/{session_id}/mood` | Reset, disable or enable the mood in this chat |
 | GET | `/profiles/{profile_id}/sessions/{session_id}/turns` | Browse saved turns with pagination |
-| GET | `/profiles/{profile_id}/live-memories` | Browse user-stated memories, optionally filtered by `active` |
-| PATCH | `/profiles/{profile_id}/live-memories/{memory_id}` | Retract or reactivate a live memory |
+| GET / POST | `/profiles/{profile_id}/live-memories` | Browse memories or explicitly save a standalone statement |
+| PATCH / DELETE | `/profiles/{profile_id}/live-memories/{memory_id}` | Retract, reactivate or delete a live memory |
 | GET | `/profiles/{profile_id}/persona/speakers` | List speaker labels for a selected `conversation_id` |
 | POST | `/profiles/{profile_id}/persona/preview` | Inspect a local draft based on replies between two participants |
 | GET / PUT | `/profiles/{profile_id}/persona` | Read or replace the reviewed persona with a revision check |
@@ -726,8 +746,8 @@ Echo/
 
 ## Current limits and next steps
 
-- Phases 8 through 11 are complete. Phase 12 will add temporary chats and
-  separate controls for saving conversations and learning across chats.
+- Phases 8 through 12 are complete. Phase 13 will guide users from transcript
+  import through persona review to the first chat.
   Hosted-model evaluation remains planned.
 - Reply matching uses adjacent messages, which can misidentify the intended
   recipient in a group. Search may miss paraphrases. See the

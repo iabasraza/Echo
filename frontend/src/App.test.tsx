@@ -133,16 +133,20 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
-async function openChat() {
+async function openChat(saved = true) {
   const user = userEvent.setup();
   render(<App />);
   await waitFor(() => expect(screen.getByLabelText("Message")).toBeEnabled());
+  if (saved) {
+    await user.selectOptions(screen.getByLabelText("Conversation"), "session1");
+    await waitFor(() => expect(screen.getByLabelText("Message")).toBeEnabled());
+  }
   return user;
 }
 test("saves explicit memory with session revision, renders persisted sources, and allows retraction", async () => {
   const user = await openChat();
   await user.type(screen.getByLabelText("Message"), "I study at night");
-  await user.click(screen.getByLabelText("Save this message as live memory"));
+  await user.click(screen.getByLabelText("Remember for future chats"));
   await user.click(screen.getByRole("button", { name: "Save memory ↑" }));
   expect(await screen.findByText("Saved locally.")).toBeVisible();
   const request = fetchMock.mock.calls.find(([path]) => path === "/chat")!;
@@ -157,7 +161,7 @@ test("saves explicit memory with session revision, renders persisted sources, an
     await screen.findByRole("button", { name: "Retract memory" }),
   );
   expect(await screen.findByText("Retracted")).toBeVisible();
-  expect(localStorage.getItem("echo.session.profile1")).toBe("session1");
+  expect(screen.getByLabelText("Conversation")).toHaveValue("session1");
   expect(JSON.stringify(localStorage)).not.toContain("I study at night");
 });
 test("provider failure keeps the draft and creates no optimistic turns", async () => {
@@ -306,7 +310,7 @@ test("chat identifies simulated replies and links to persona setup", async () =>
   ];
   const user = await openChat();
   expect(await screen.findByText("ECHO · AI SIMULATION")).toBeVisible();
-  expect(screen.getByText(/Chats are saved locally/)).toBeVisible();
+  expect(screen.getByText(/Saved locally/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Persona" }));
   expect(
     await screen.findByText(/Import a transcript with two participants/),

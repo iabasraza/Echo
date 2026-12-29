@@ -15,7 +15,7 @@ from app.database import (
     ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, Message, PrivacyBoundary,
     Conversation, SessionMood, TurnContext, TurnExamples, TurnPersona, TurnStyle, new_id,
 )
-from app.memory_search import index_memory
+from app.memory_search import index_memory, profile_memories
 from app.mood import Mood, read_mood, save_mood
 from app.reply_examples import ExamplePreview, ExampleSource, PROMPT_CHARS, REPLY_CHARS
 
@@ -52,8 +52,8 @@ class MoodChange(BaseModel):
 class MemoryOutput(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    session_id: str
-    source_turn_id: str
+    session_id: str | None
+    source_turn_id: str | None
     content: str
     active: bool
     created_at: datetime
@@ -192,12 +192,55 @@ class MemoryPage(BaseModel):
 def list_memories(profile_id: str, session: SessionDependency, active: bool | None = None,
                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
     require_profile(session, profile_id)
-    query = select(LiveMemory).join(ChatSession).where(ChatSession.profile_id == profile_id)
+    query = profile_memories(profile_id)
     if active is not None:
         query = query.where(LiveMemory.active == active)
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     items = session.scalars(query.order_by(LiveMemory.created_at, LiveMemory.id).limit(limit).offset(offset)).all()
     return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+class MemoryInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    content: str = Field(min_length=1, max_length=220)
+
+
+@router.post("/live-memories", response_model=MemoryOutput, status_code=201)
+def add_memory(profile_id: str, body: MemoryInput, session: SessionDependency):
+    """Save a user-supplied statement independently of any conversation."""
+    require_profile(session, profile_id)
+    memory = LiveMemory(profile_id=profile_id, content=body.content)
+    session.add(memory)
+    session.flush()
+    index_memory(session, memory)
+    session.commit()
+    session.refresh(memory)
+    return memory
+
+
+def require_memory(session, profile_id, memory_id):
+    memory = session.scalar(profile_memories(profile_id).where(LiveMemory.id == memory_id))
+    if memory is None:
+        raise HTTPException(404, "Live memory not found in this profile")
+    return memory
+
+
+def reset_context(session, profile_id):
+    session.merge(PrivacyBoundary(profile_id=profile_id, cutoff=datetime.now(timezone.utc).replace(tzinfo=None)))
+    session.execute(update(ChatSession).where(ChatSession.profile_id == profile_id).values(topic=None, topic_query=None))
+    session.execute(delete(SessionMood).where(
+        SessionMood.session_id.in_(select(ChatSession.id).where(ChatSession.profile_id == profile_id)),
+        SessionMood.enabled.is_(True),
+    ))
+
+
+@router.delete("/live-memories/{memory_id}", status_code=204)
+def delete_memory(profile_id: str, memory_id: str, session: SessionDependency):
+    memory = require_memory(session, profile_id, memory_id)
+    if memory.active:
+        reset_context(session, profile_id)
+    session.delete(memory)  # memory_terms cascade. Saved chat transcripts remain intact.
+    session.commit()
 
 
 class MemoryReview(BaseModel):
@@ -207,19 +250,9 @@ class MemoryReview(BaseModel):
 
 @router.patch("/live-memories/{memory_id}", response_model=MemoryOutput)
 def review_memory(profile_id: str, memory_id: str, body: MemoryReview, session: SessionDependency):
-    require_profile(session, profile_id)
-    memory = session.scalar(select(LiveMemory).join(ChatSession).where(
-        LiveMemory.id == memory_id, ChatSession.profile_id == profile_id,
-    ))
-    if memory is None:
-        raise HTTPException(404, "Live memory not found in this profile")
+    memory = require_memory(session, profile_id, memory_id)
     if memory.active and not body.active:
-        session.merge(PrivacyBoundary(profile_id=profile_id, cutoff=datetime.now(timezone.utc).replace(tzinfo=None)))
-        session.execute(update(ChatSession).where(ChatSession.profile_id == profile_id).values(topic=None, topic_query=None))
-        session.execute(delete(SessionMood).where(
-            SessionMood.session_id.in_(select(ChatSession.id).where(ChatSession.profile_id == profile_id)),
-            SessionMood.enabled.is_(True),
-        ))
+        reset_context(session, profile_id)
         session.execute(delete(MemoryTerm).where(MemoryTerm.memory_id == memory.id))
     elif not memory.active and body.active:
         index_memory(session, memory)
@@ -314,8 +347,8 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
             raise HTTPException(409, "Live memory changed while generating the reply. Retry with current context.")
         cited = {citation.memory_id for citation in result["live_citations"]}
         if cited:
-            active = set(session.scalars(select(LiveMemory.id).join(ChatSession).where(
-                ChatSession.profile_id == profile_id, LiveMemory.active.is_(True), LiveMemory.id.in_(cited),
+            active = set(session.scalars(profile_memories(profile_id).with_only_columns(LiveMemory.id).where(
+                LiveMemory.active.is_(True), LiveMemory.id.in_(cited),
             )))
             if active != cited:
                 raise HTTPException(409, "Live memory changed while generating the reply. Retry with current context.")

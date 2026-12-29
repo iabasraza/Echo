@@ -21,10 +21,15 @@ def backfill_memory_terms(session: Session) -> None:
         index_memory(session, memory)
 
 
-def select_memories(session: Session, profile_id: str, question: str) -> list[LiveMemory]:
-    active = select(LiveMemory).join(ChatSession).where(
-        ChatSession.profile_id == profile_id, LiveMemory.active.is_(True),
+def profile_memories(profile_id: str):
+    sessions = select(ChatSession.id).where(ChatSession.profile_id == profile_id)
+    return select(LiveMemory).where(
+        (LiveMemory.profile_id == profile_id) | LiveMemory.session_id.in_(sessions)
     )
+
+
+def select_memories(session: Session, profile_id: str, question: str) -> list[LiveMemory]:
+    active = profile_memories(profile_id).where(LiveMemory.active.is_(True))
     newest = (LiveMemory.created_at.desc(), LiveMemory.id.desc())
     words = terms(question)
     if not words:

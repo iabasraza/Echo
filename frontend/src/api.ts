@@ -28,12 +28,17 @@ export interface ReplyExampleSource {
   prompt_timestamp: string | null;
   reply_timestamp: string | null;
 }
+export type ExamplePreview = ReplyExampleSource & {
+  prompt: string;
+  reply: string;
+};
 export interface Turn {
   id: string;
   role: string;
   content: string;
   conversational_length?: number;
   reply_example_sources?: ReplyExampleSource[];
+  reply_examples?: ExamplePreview[];
   citations: Citation[];
   live_citations: Citation[];
   follow_up_question: string | null;
@@ -44,7 +49,7 @@ export interface Memory {
   id: string;
   content: string;
   active: boolean;
-  session_id: string;
+  session_id: string | null;
 }
 export interface Message {
   id: string;
@@ -82,13 +87,14 @@ export function setAccessToken(token: string) {
 export async function api<T>(
   path: string,
   body?: unknown,
-  method = "POST",
+  method = body === undefined ? "GET" : "POST",
   signal?: AbortSignal,
 ): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
-      method: body === undefined ? "GET" : method,
+      method,
+      cache: "no-store",
       signal,
       mode: "same-origin",
       redirect: "error",

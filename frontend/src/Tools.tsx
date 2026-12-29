@@ -6,10 +6,17 @@ import type { Memory, Message, Conversation, Page } from "./api";
 export default function Tools({
   tab,
   base,
+  onForget,
+  onBusy,
+  chatBusy,
 }: {
   tab: "history" | "memory" | "import";
   base: string;
+  onForget: () => Promise<void>;
+  onBusy: (busy: boolean) => void;
+  chatBusy: boolean;
 }) {
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -62,6 +69,7 @@ export default function Tools({
   }, [tab, base, search, offset]);
   async function mutate(task: () => Promise<void>) {
     setBusy(true);
+    if (tab === "memory") onBusy(true);
     setError("");
     setNotice("");
     try {
@@ -70,6 +78,7 @@ export default function Tools({
       setError(errorText(e));
     } finally {
       setBusy(false);
+      if (tab === "memory") onBusy(false);
     }
   }
   async function importFile(event: FormEvent) {
@@ -260,15 +269,16 @@ export default function Tools({
       ) : tab === "memory" ? (
         <>
           <p className="muted">
-            These are statements you chose to save. They are available across
-            this profile’s chats. Retracting a memory resets the AI’s recent conversation context across this profile.
-            You can still read earlier turns and restore the memory.
+            Echo can recall active statements in any chat in this profile.
+            Retracting or deleting an active memory clears temporary chat and
+            resets recent context. Saved messages and quotes remain visible. You
+            can restore a retracted memory.
           </p>
           {!loading && !memories.length && (
             <div className="empty-card">
               No saved memories yet.
               <br />
-              Use “Save this message as live memory” in chat.
+              Use “Remember for future chats” in chat.
             </div>
           )}
           {memories.map((memory) => (
@@ -282,9 +292,10 @@ export default function Tools({
               <p>{memory.content}</p>
               <button
                 className="source-link"
-                disabled={busy}
+                disabled={busy || chatBusy}
                 onClick={() =>
                   mutate(async () => {
+                    setDeleting(null);
                     const updated = await api<Memory>(
                       `${base}/live-memories/${memory.id}`,
                       { active: !memory.active },
@@ -295,11 +306,52 @@ export default function Tools({
                         row.id === updated.id ? updated : row,
                       ),
                     );
+                    if (!updated.active) await onForget();
                   })
                 }
               >
                 {memory.active ? "Retract memory" : "Restore memory"}
               </button>
+              {deleting === memory.id ? (
+                <div>
+                  <p>Permanently delete this memory?</p>
+                  <button
+                    className="secondary"
+                    disabled={busy || chatBusy}
+                    onClick={() =>
+                      mutate(async () => {
+                        await api(
+                          `${base}/live-memories/${memory.id}`,
+                          undefined,
+                          "DELETE",
+                        );
+                        setMemories((rows) =>
+                          rows.filter((row) => row.id !== memory.id),
+                        );
+                        setDeleting(null);
+                        if (memory.active) await onForget();
+                      })
+                    }
+                  >
+                    Confirm deletion
+                  </button>
+                  <button
+                    className="source-link"
+                    disabled={busy}
+                    onClick={() => setDeleting(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="source-link"
+                  disabled={busy || chatBusy}
+                  onClick={() => setDeleting(memory.id)}
+                >
+                  Delete memory
+                </button>
+              )}
             </article>
           ))}
         </>

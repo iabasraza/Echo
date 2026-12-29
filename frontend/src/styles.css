@@ -242,6 +242,7 @@ main {
   gap: 10px;
 }
 .chat-toolbar select {
+  min-width: 0;
   border: 0;
   background: none;
   font-size: 0.85rem;
@@ -290,9 +291,14 @@ main {
   padding: 28px 26px;
   scroll-behavior: smooth;
 }
+.turn-list:has(.chat-welcome) {
+  display: flex;
+  flex-direction: column;
+  padding-block: 14px;
+}
 .chat-welcome {
-  max-width: 365px;
-  margin: 9vh auto 25px;
+  max-width: 395px;
+  margin: auto;
   text-align: center;
 }
 .echo-mark {
@@ -311,7 +317,7 @@ main {
     400 1.7rem/1.3 Georgia,
     serif;
   letter-spacing: -0.5px;
-  margin: 22px 0 14px;
+  margin: 12px 0 8px;
 }
 .chat-welcome p,
 .muted {
@@ -324,7 +330,7 @@ main {
   background: #f0f1e9;
   border-radius: 8px;
   color: #697c69;
-  margin-top: 26px;
+  margin-top: 14px;
 }
 .turn {
   max-width: 90%;
@@ -398,9 +404,12 @@ main {
   padding: 9px 12px;
   white-space: nowrap;
 }
+.memory-card button + button {
+  margin-left: 12px;
+}
 .composer-note {
-  font-size: 0.61rem;
-  color: #7a8578;
+  font-size: 0.7rem;
+  color: #576554;
   margin: 10px 0 15px;
   line-height: 1.5;
 }
@@ -652,9 +661,6 @@ main {
   .chat-panel {
     height: 650px;
   }
-  .chat-welcome {
-    margin-top: 60px;
-  }
   .workspace-header {
     align-items: flex-start;
   }
@@ -727,7 +733,7 @@ main {
     margin: 0 13px;
   }
   .remember {
-    font-size: 0.57rem;
+    font-size: 0.65rem;
   }
   .count {
     display: none;

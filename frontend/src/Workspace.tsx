@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, allPages, allSessions, ApiError, errorText } from "./api";
 import type {
@@ -7,8 +7,10 @@ import type {
   Session,
   Turn,
   Citation,
-  ReplyExampleSource,
+  ExamplePreview,
 } from "./api";
+import { appendExchange, neutralMood, recentTurns } from "./temporaryChat";
+import type { TemporaryContext, TemporaryReply } from "./temporaryChat";
 import Tools from "./Tools";
 import PersonaPanel from "./PersonaPanel";
 import StylePanel from "./StylePanel";
@@ -25,6 +27,9 @@ export default function Workspace({
   const base = `/profiles/${profile.id}`;
   const [sessions, setSessions] = useState<Session[]>([]);
   const [session, setSession] = useState<Session | null>(null);
+  const [temporaryMood, setTemporaryMood] = useState(neutralMood);
+  const [context, setContext] = useState<TemporaryContext>({});
+  const pending = useRef<AbortController | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -54,11 +59,7 @@ export default function Workspace({
     allSessions(`${base}/sessions`, controller.signal)
       .then((rows) => {
         setSessions(rows);
-        const previous = localStorage.getItem(`echo.session.${profile.id}`);
-        const initial =
-          rows.find((row) => row.id === previous) ?? rows.at(-1) ?? null;
-        setSession(initial);
-        if (!initial) setLoading(false);
+        setLoading(false);
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
@@ -68,42 +69,46 @@ export default function Workspace({
       });
     return () => controller.abort();
   }, [base, profile.id]);
-  const sessionId = session?.id;
-  useEffect(() => {
-    if (!sessionId) return;
-    const controller = new AbortController();
-    setLoading(true);
+  const mood = session ? (session.mood ?? neutralMood) : temporaryMood;
+  const locked = busy || loading || reviewBusy;
+  const clearTemporary = useCallback(() => {
+    pending.current?.abort();
     setTurns([]);
     setCitations([]);
-    setError("");
-    setMessage("");
+    setContext({});
+    setTemporaryMood(neutralMood);
     setRemember(false);
-    Promise.all([
-      api<Session>(
-        `${base}/sessions/${sessionId}`,
-        undefined,
-        "GET",
-        controller.signal,
-      ),
-      allPages<Turn>(`${base}/sessions/${sessionId}/turns`, controller.signal),
-    ])
-      .then(([latest, rows]) => {
-        setSession(latest);
-        setTurns(rows);
-        localStorage.setItem(`echo.session.${profile.id}`, sessionId);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(errorText(e));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [base, sessionId, profile.id]);
+    setMessage("");
+    setError("");
+  }, []);
+  useEffect(() => {
+    if (session) return;
+    // A tab restored from the browser's back/forward cache must start fresh.
+    window.addEventListener("pagehide", clearTemporary);
+    return () => {
+      window.removeEventListener("pagehide", clearTemporary);
+      pending.current?.abort();
+    };
+  }, [session, clearTemporary]);
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
-  }, [turns.length]);
-  async function newSession() {
+  }, [turns]);
+
+  async function selectChat(id: string) {
+    clearTemporary();
+    setSession(null);
+    if (!id) return;
+    setLoading(true);
+    try {
+      await reloadSession(id);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function saveChat() {
+    if (session || turns.length || locked) return;
     setBusy(true);
     setError("");
     try {
@@ -112,16 +117,28 @@ export default function Workspace({
       });
       setSessions([...sessions, next]);
       setSession(next);
+      if (!temporaryMood.enabled) {
+        setSession(
+          await api<Session>(
+            `${base}/sessions/${next.id}/mood`,
+            {
+              revision: next.revision,
+              action: "disable",
+            },
+            "PATCH",
+          ),
+        );
+      }
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
-  async function reloadSession() {
+  async function reloadSession(id: string) {
     const [latest, rows] = await Promise.all([
-      api<Session>(`${base}/sessions/${sessionId}`),
-      allPages<Turn>(`${base}/sessions/${sessionId}/turns`),
+      api<Session>(`${base}/sessions/${id}`),
+      allPages<Turn>(`${base}/sessions/${id}/turns`),
     ]);
     setSession(latest);
     setTurns(rows);
@@ -129,8 +146,20 @@ export default function Workspace({
       previous.map((row) => (row.id === latest.id ? latest : row)),
     );
   }
+  async function forgetContext() {
+    if (!session) {
+      clearTemporary();
+    } else {
+      setCitations([]);
+      await reloadSession(session.id);
+    }
+  }
   async function changeMood(action: "reset" | "enable" | "disable") {
-    if (!session || busy || loading) return;
+    if (locked) return;
+    if (!session) {
+      setTemporaryMood({ ...neutralMood, enabled: action !== "disable" });
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -146,7 +175,7 @@ export default function Workspace({
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         try {
-          await reloadSession();
+          await reloadSession(session.id);
         } catch {
           // Show the original conflict without losing the draft.
         }
@@ -158,28 +187,68 @@ export default function Workspace({
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!session || !message.trim() || busy || loading) return;
+    const text = message.trim();
+    if (!text || locked) return;
     setBusy(true);
     setError("");
+    const controller = new AbortController();
+    pending.current = controller;
     let accepted = false;
     try {
-      await api("/chat", {
-        profile_id: profile.id,
-        session_id: session.id,
-        session_revision: session.revision,
-        message: message.trim(),
-        remember: remember ? [message.trim()] : [],
-        allow_follow_up: true,
-      });
-      accepted = true;
+      if (session) {
+        await api("/chat", {
+          profile_id: profile.id,
+          session_id: session.id,
+          session_revision: session.revision,
+          message: text,
+          remember: remember ? [text] : [],
+          allow_follow_up: true,
+        });
+        accepted = true;
+      } else if (remember) {
+        await api(
+          `${base}/live-memories`,
+          { content: text },
+          "POST",
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setTab("memory");
+      } else {
+        const reply = await api<TemporaryReply>(
+          "/chat",
+          {
+            profile_id: profile.id,
+            message: text,
+            recent_turns: recentTurns(turns),
+            temporary_context: context,
+            mood: temporaryMood,
+            allow_follow_up: !turns
+              .slice(-4)
+              .some((turn) => turn.follow_up_question),
+          },
+          "POST",
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setTurns(appendExchange(turns, text, reply));
+        setTemporaryMood(reply.mood);
+        setContext(reply.temporary_context);
+      }
       setMessage("");
       setRemember(false);
-      setRefresh((value) => value + 1);
-      await reloadSession();
+      if (remember) setRefresh((value) => value + 1);
+      if (session) await reloadSession(session.id);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (controller.signal.aborted) return;
+      if (!session && e instanceof ApiError && e.status === 412) {
+        clearTemporary();
+        setMessage(text);
+      }
+      const conflict = session && e instanceof ApiError && e.status === 409;
+      if (conflict) {
         try {
-          await reloadSession();
+          await reloadSession(session.id);
         } catch {
           /* Keep the original conflict visible. */
         }
@@ -187,10 +256,11 @@ export default function Workspace({
       setError(
         accepted
           ? "Your message was saved, but the view could not refresh. Reload this page before sending another message."
-          : `${errorText(e)}${e instanceof ApiError && e.status === 409 ? " Review the refreshed conversation before trying again." : ""}`,
+          : `${errorText(e)}${conflict ? " Review the refreshed conversation before trying again." : ""}`,
       );
       if (accepted) setLoading(true);
     } finally {
+      pending.current = null;
       setBusy(false);
     }
   }
@@ -217,60 +287,64 @@ export default function Workspace({
             </label>
             <select
               id="session"
-              disabled={busy || loading || !sessions.length}
-              value={sessionId ?? ""}
-              onChange={(e) =>
-                setSession(sessions.find((row) => row.id === e.target.value)!)
-              }
+              disabled={locked || !sessions.length}
+              value={session?.id ?? ""}
+              onChange={(e) => selectChat(e.target.value)}
             >
-              {!sessions.length && (
-                <option value="">No conversations yet</option>
-              )}
+              <option value="">Temporary chat</option>
               {sessions.map((row) => (
                 <option key={row.id} value={row.id}>
                   {row.title}
                 </option>
               ))}
             </select>
-            <button
-              className="secondary"
-              disabled={busy || loading}
-              onClick={newSession}
-            >
-              + New chat
-            </button>
+            {!session && !turns.length ? (
+              <button
+                className="secondary"
+                disabled={locked}
+                onClick={saveChat}
+              >
+                Save chat
+              </button>
+            ) : (
+              <button
+                className="secondary"
+                disabled={locked}
+                onClick={() => selectChat("")}
+              >
+                {session ? "+ New chat" : "Close chat"}
+              </button>
+            )}
           </div>
-          {session?.mood && (
-            <details key={session.id} className="chat-mood">
-              <summary>
-                Echo’s mood <MoodBadge mood={session.mood} />
-              </summary>
-              <p>
-                Echo adjusts its pace and humor in this chat. The effect fades
-                with time. Resetting keeps your messages and persona intact.
-              </p>
-              <div>
-                <label className="remember">
-                  <input
-                    type="checkbox"
-                    checked={session.mood.enabled}
-                    disabled={busy || loading}
-                    onChange={(event) =>
-                      changeMood(event.target.checked ? "enable" : "disable")
-                    }
-                  />
-                  Adapt mood in this chat
-                </label>
-                <button
-                  className="secondary"
-                  disabled={!session.mood.enabled || busy || loading}
-                  onClick={() => changeMood("reset")}
-                >
-                  Reset mood
-                </button>
-              </div>
-            </details>
-          )}
+          <details key={session?.id ?? "temporary"} className="chat-mood">
+            <summary>
+              Echo’s mood <MoodBadge mood={mood} />
+            </summary>
+            <p>
+              Echo adjusts its pace and humor in this chat. The effect fades
+              with time. Resetting keeps your messages and persona intact.
+            </p>
+            <div>
+              <label className="remember">
+                <input
+                  type="checkbox"
+                  checked={mood.enabled}
+                  disabled={locked}
+                  onChange={(event) =>
+                    changeMood(event.target.checked ? "enable" : "disable")
+                  }
+                />
+                Adapt mood in this chat
+              </label>
+              <button
+                className="secondary"
+                disabled={!mood.enabled || locked}
+                onClick={() => changeMood("reset")}
+              >
+                Reset mood
+              </button>
+            </div>
+          </details>
           <div
             className="turn-list"
             aria-live="polite"
@@ -285,7 +359,7 @@ export default function Workspace({
                 <p>
                   {session
                     ? "Say hello or ask about a past conversation."
-                    : "Choose + New chat to begin."}
+                    : "Chat here temporarily, or choose Save chat before your first message."}
                 </p>
                 <div className="hint">
                   After importing a chat, open Persona to choose whose replies
@@ -324,7 +398,12 @@ export default function Workspace({
                   )}
                   {!!turn.reply_example_sources?.length && (
                     <ReplyExamples
-                      url={`${base}/sessions/${sessionId}/turns/${turn.id}/reply-examples`}
+                      url={
+                        session
+                          ? `${base}/sessions/${session.id}/turns/${turn.id}/reply-examples`
+                          : undefined
+                      }
+                      previews={turn.reply_examples}
                     />
                   )}
                 </article>
@@ -348,12 +427,11 @@ export default function Workspace({
             </label>
             <textarea
               id="message"
-              placeholder={
-                session ? "Message Echo…" : "Create a new chat to begin…"
-              }
+              placeholder="Message Echo…"
+              autoComplete="off"
               maxLength={220}
               value={message}
-              disabled={!session || busy || loading}
+              disabled={locked}
               onChange={(e) => setMessage(e.target.value)}
             />
             <div className="composer-bottom">
@@ -361,23 +439,32 @@ export default function Workspace({
                 <input
                   type="checkbox"
                   checked={remember}
-                  disabled={!session || busy || loading}
+                  disabled={locked}
                   onChange={(e) => setRemember(e.target.checked)}
                 />{" "}
-                Save this message as live memory
+                Remember for future chats
               </label>
               <span className="count">{message.length}/220</span>
-              <button
-                className="primary"
-                disabled={!session || busy || loading || !message.trim()}
-              >
+              <button className="primary" disabled={locked || !message.trim()}>
                 {remember ? "Save memory" : "Send"} ↑
               </button>
             </div>
             <p className="composer-note">
-              {remember
-                ? "Also saves your words for future chats in this profile. No model request is made."
-                : "Chats are saved locally. Messages and selected context go to OpenAI when configured. AI replies can be wrong."}
+              {remember ? (
+                session ? (
+                  "Save these words in this chat and in profile memory. No model request is made."
+                ) : (
+                  "Save only these words in profile memory. The chat stays temporary. No model request is made."
+                )
+              ) : (
+                <>
+                  {session
+                    ? "Saved locally. Sending a message does not add it to profile memory."
+                    : "Temporary. Only the last 8 messages stay in this tab. Closing or switching chats clears them."}{" "}
+                  When configured, OpenAI processes messages and selected
+                  context. AI replies can be wrong.
+                </>
+              )}
             </p>
           </form>
         </section>
@@ -452,7 +539,14 @@ export default function Workspace({
             ) : tab === "review" ? (
               <ArtifactPanel base={base} onBusy={setReviewBusy} />
             ) : (
-              <Tools key={`${tab}-${refresh}`} tab={tab} base={base} />
+              <Tools
+                key={`${tab}-${refresh}`}
+                tab={tab}
+                base={base}
+                onForget={forgetContext}
+                onBusy={setReviewBusy}
+                chatBusy={busy || loading}
+              />
             )}
           </div>
         </aside>
@@ -481,17 +575,22 @@ function TurnContent({ turn }: { turn: Turn }) {
   return <div className="turn-content">{turn.content}</div>;
 }
 
-type ExamplePreview = ReplyExampleSource & { prompt: string; reply: string };
-
-function ReplyExamples({ url }: { url: string }) {
-  const [items, setItems] = useState<ExamplePreview[]>([]);
+function ReplyExamples({
+  url,
+  previews,
+}: {
+  url?: string;
+  previews?: ExamplePreview[];
+}) {
+  const [items, setItems] = useState<ExamplePreview[]>(previews ?? []);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   return (
     <details
       className="reply-examples"
       onToggle={async (event) => {
-        if (!event.currentTarget.open || items.length || loading) return;
+        if (!url || !event.currentTarget.open || items.length || loading)
+          return;
         setLoading(true);
         setError("");
         try {

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint, create_engine, event
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint, create_engine, event
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -71,8 +71,9 @@ class Database:
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
 
     def initialize(self) -> None:
-        from app.migrations import allow_undated
+        from app.migrations import allow_undated, allow_standalone_memories
         allow_undated(self.engine, self.path)
+        allow_standalone_memories(self.engine, LiveMemory.__table__)
         Base.metadata.create_all(self.engine)
         from app.memory_search import backfill_memory_terms
         with self.sessions.begin() as session:
@@ -160,10 +161,18 @@ class ChatTurn(Base):
 
 class LiveMemory(Base):
     __tablename__ = "live_memories"
-    __table_args__ = (UniqueConstraint("source_turn_id", "content"),)
+    __table_args__ = (
+        UniqueConstraint("source_turn_id", "content"),
+        CheckConstraint(
+            "(profile_id IS NOT NULL AND session_id IS NULL AND source_turn_id IS NULL) OR "
+            "(profile_id IS NULL AND session_id IS NOT NULL AND source_turn_id IS NOT NULL)"
+        ),
+    )
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
-    session_id: Mapped[str] = mapped_column(ForeignKey("chat_sessions.id"), index=True)
-    source_turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id"))
+    # Standalone statements belong directly to a profile. Saved turns retain their provenance.
+    profile_id: Mapped[str | None] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    session_id: Mapped[str | None] = mapped_column(ForeignKey("chat_sessions.id"), index=True)
+    source_turn_id: Mapped[str | None] = mapped_column(ForeignKey("chat_turns.id"))
     content: Mapped[str]
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))

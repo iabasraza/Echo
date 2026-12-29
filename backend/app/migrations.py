@@ -1,4 +1,4 @@
-"""One-time SQLite upgrade for explicitly undated source records."""
+"""One-time SQLite schema upgrades."""
 import re
 import sqlite3
 from uuid import uuid4
@@ -48,3 +48,29 @@ def allow_undated(engine, path):
             raise
         finally:
             db.execute('PRAGMA foreign_keys=ON')
+
+
+def allow_standalone_memories(engine, table):
+    """Relax the turn requirement atomically while preserving memory IDs and term references."""
+    with engine.connect() as connection:
+        execute = connection.exec_driver_sql
+        columns = {row[1] for row in execute("PRAGMA table_info(live_memories)")}
+        if not columns or "profile_id" in columns:
+            return
+        execute("PRAGMA foreign_keys=OFF")
+        try:
+            execute("BEGIN IMMEDIATE")
+            fields = "id, session_id, source_turn_id, content, active, created_at"
+            execute(f"CREATE TEMP TABLE old_memories AS SELECT {fields} FROM live_memories")
+            execute("DROP TABLE live_memories")
+            table.create(connection)
+            execute(f"INSERT INTO live_memories ({fields}) SELECT {fields} FROM old_memories")
+            execute("DROP TABLE old_memories")
+            if execute("PRAGMA foreign_key_check").fetchone():
+                raise RuntimeError("Foreign key check failed; memory upgrade rolled back.")
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            execute("PRAGMA foreign_keys=ON")

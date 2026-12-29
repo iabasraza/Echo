@@ -537,7 +537,30 @@ add a live memory. Reviewed voice and follow-up controls remain in effect.
 A stateless client can pass the returned `mood` object back with `recent_turns`.
 Omit it to start neutral or pass `{"enabled": false}` to disable. No mood is
 stored for these requests. Saved session requests reject client mood overrides.
-The browser still uses saved sessions until Phase 12.
+
+## Temporary chats and retention
+
+API 0.15 supports the browser's default temporary mode. Omit session fields and
+send `temporary_context: {}` on the first `POST /chat`. On later turns send the
+returned `temporary_context`, `mood` and up to eight `recent_turns` (1,000
+characters each, 4,000 total). The browser tracks follow-up cooldown locally.
+Closing or switching the chat discards those values. The server writes no
+conversation data. Configured providers still receive the selected context.
+
+This mode allows recall of explicitly saved statements and returns approved
+tone examples inline in `reply_examples` for inspection. Ordinary stateless
+API requests without `temporary_context` keep their original behavior. When a
+memory is withdrawn, stale temporary context yields 412. Discard the previous
+turns and mood before retrying. Saved requests use their session revision.
+
+To remember a statement without a session, use
+`POST /profiles/{profile_id}/live-memories` with `{"content":"I prefer tea."}`.
+The only field is the user's statement, 1–220 characters. Echo stores and
+indexes it under the profile with null session and turn IDs. No model is called.
+The SQLite upgrade preserves the IDs and provenance of earlier memories.
+`DELETE /profiles/{profile_id}/live-memories/{memory_id}` removes a statement
+and its search terms. Removing an active statement resets recent context as
+retraction does. Saved transcripts and earlier quoted citations remain visible.
 
 ### Stored history, topic hints and follow-ups
 
@@ -583,7 +606,7 @@ The request returns `status=memory_saved`, `saved_memory_ids`, and the new revis
 It is acknowledged locally without retrieval or a provider call, even with no
 imports or model key. It is a save action; ask any accompanying question separately.
 
-Each memory links to its originating user turn. Assistant text is not automatically
+Each memory saved through `/chat` links to its originating user turn. Assistant text is not automatically
 promoted into facts. The same assertion may be saved again in another turn, keeping
 its separate provenance. There is no automatic extraction, merge, conflict
 resolution, or general cross-session history sharing.
@@ -592,7 +615,7 @@ Recall ranks all active memories across the same profile by rarity-weighted quer
 matches, including the transcript search vocabulary’s Urdu/Roman Urdu aliases.
 Follow-ups use the session topic. Recency breaks ties and fills unused slots.
 The prompt includes up to 20 memories within 4,000 content characters. Session history itself stays session-specific. The prompt
-labels memories `source=live`, with source turn and session IDs, and treats them as
+labels memories `source=live`, with source turn and session IDs when available, and treats them as
 unverified user statements. For a live-only claim the model must use
 `live_citations=[{"memory_id":"...","quote":"exact excerpt"}]`, while imported
 claims use the existing `citations` array with historical message IDs. Mixed replies
@@ -784,10 +807,10 @@ on `127.0.0.1:8001`, then run `npm ci` and `npm run dev` from that directory.
 Open <http://127.0.0.1:5173/>. Vite proxies the existing `/profiles`, `/chat`, and
 `/health` routes; API contracts and server-side credential handling are unchanged.
 
-The interface creates/selects profiles and persistent sessions, displays stored
+The interface opens temporary chats by default, supports saved sessions, displays stored
 turns and citation quotes, reads WhatsApp `.txt` exports into the existing JSON
 import endpoint, builds the index explicitly, browses/searches original messages,
-and retracts/restores explicit live memory. A missing key produces a visible error
+and supports reviewing, retracting, restoring and deleting live memories. A missing key produces a visible error
 and preserves the chat draft. Revision conflicts reload stored turns before retry.
 Saving an explicit memory continues to work without a provider or index.
 

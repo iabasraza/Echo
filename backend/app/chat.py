@@ -8,11 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.api import SearchHit, SessionDependency, require_profile
 from app.claims import check_conversation, check_recall
 from app.context import bounded_history, collect_evidence, previous_request, retrieval_query, split_message
+from app.database import Database, PrivacyBoundary
 from app.generation import generate, plan_turn, reminder
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelRefused, TurnPlan
 from app.mood import Mood
 from app.persona import AppliedPersona
-from app.reply_examples import ExampleSource, find_examples
+from app.reply_examples import ExamplePreview, ExampleSource, find_examples
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
 from app.sessions import MemoryOutput, SessionContext, load_context, persist_exchange
 from app.style import AppliedStyle
@@ -28,6 +29,23 @@ class RecentTurn(BaseModel):
     content: str = Field(min_length=1, max_length=1000)
 
 
+class TemporaryContext(BaseModel):
+    """Returned to the browser between turns. Never stored server-side."""
+    model_config = ConfigDict(extra="forbid")
+    memory_version: str | None = Field(default=None, max_length=40)
+    previous_kind: Literal["conversation", "present", "mixed", "recall"] | None = None
+
+
+def check_memory_version(database: Database, profile_id: str, expected: str | None) -> str:
+    # A retraction in another tab invalidates older browser-held context, too.
+    with database.sessions() as session:
+        boundary = session.get(PrivacyBoundary, profile_id)
+        version = boundary.cutoff.isoformat() if boundary else "initial"
+    if expected is not None and expected != version:
+        raise HTTPException(412, "Memory changed. Temporary context was cleared. Send your message again.")
+    return version
+
+
 class ChatInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     profile_id: str = Field(min_length=1)
@@ -39,11 +57,14 @@ class ChatInput(BaseModel):
     remember: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=220)]] = Field(default_factory=list, max_length=3)
     allow_follow_up: bool = True
     mood: Mood | None = None
+    temporary_context: TemporaryContext | None = None
 
     @model_validator(mode="after")
     def validate_session_request(self):
         if (self.session_id is None) != (self.session_revision is None):
             raise ValueError("Supply both session_id and session_revision, or neither.")
+        if self.session_id and self.temporary_context is not None:
+            raise ValueError("Temporary context cannot be combined with a saved session.")
         if self.session_id and self.mood is not None:
             raise ValueError("Session mood is managed by the session mood endpoint.")
         if self.session_id and self.recent_turns:
@@ -55,6 +76,8 @@ class ChatInput(BaseModel):
 
 class ChatOutput(BaseModel):
     answer: str
+    temporary_context: TemporaryContext | None = None
+    reply_examples: list[ExamplePreview] = Field(default_factory=list)
     mood: Mood
     conversational_length: int = 0
     status: Literal["casual", "answered", "insufficient_evidence", "refused", "memory_saved"]
@@ -88,6 +111,11 @@ class ChatService:
     def reply(self, body: ChatInput) -> dict:
         database = self.retrieval.database
         state = load_context(database, body.profile_id, body.session_id, body.session_revision) if body.session_id else None
+        temporary = body.temporary_context
+        previous_kind = state.previous_kind if state else None
+        if temporary:
+            version = check_memory_version(database, body.profile_id, temporary.memory_version)
+            previous_kind = temporary.previous_kind
         raw = state.history if state else [turn.model_dump() for turn in body.recent_turns]
         history = bounded_history(raw)
         mood = state.mood if state else (body.mood or Mood()).recovered()
@@ -104,7 +132,7 @@ class ChatService:
                           status="memory_saved")
         else:
             try:
-                plan = plan_turn(self.provider, body.message, history, state.previous_kind if state else None)
+                plan = plan_turn(self.provider, body.message, history, previous_kind)
                 result = self.compose(body, state, plan, history, mood.respond(plan))
                 output.update(result)
                 if plan.kind in {"mixed", "recall"} and (plan.intent != "continue" or not state or not state.record.topic_query):
@@ -115,6 +143,11 @@ class ChatService:
         if state:
             return persist_exchange(database, body.profile_id, state, body.message, output, body.remember,
                                     topic_query=topic, kind=plan.kind if plan else None, intent=plan.intent if plan else None)
+        if temporary:
+            check_memory_version(database, body.profile_id, version)
+            output["temporary_context"] = TemporaryContext(
+                memory_version=version, previous_kind=plan.kind if plan else None,
+            )
         return output
 
     def compose(self, body: ChatInput, state: SessionContext | None, plan: TurnPlan, history: list[dict], mood: Mood) -> dict:
@@ -134,7 +167,8 @@ class ChatService:
         sources = None
         if plan.kind in {"recall", "mixed"}:
             query = retrieval_query(question, state, plan.intent == "continue", history)
-            sources = collect_evidence(self.retrieval, body.profile_id, query, body.min_score, state)
+            sources = collect_evidence(self.retrieval, body.profile_id, query, body.min_score,
+                                       include_memories=bool(state or body.temporary_context))
             output.update(sources.output(), retrieval_query=query)
         if plan.kind != "recall":
             if plan.intent in {"check_in", "quiet"} or (mood.enabled and mood.energy <= -2):
@@ -154,6 +188,10 @@ class ChatService:
                 if examples:
                     context["reply_examples"] = [item.text() for item in examples]
                     output["reply_example_sources"] = [item.source().model_dump(mode="json") for item in examples]
+                    if body.temporary_context:
+                        output["reply_examples"] = [
+                            {**source, **item.text()} for source, item in zip(output["reply_example_sources"], examples)
+                        ]
             draft = generate(self.provider, voice, plan, context, earlier, recall=False)
             check_conversation(self.provider, context, draft)
             parts.append(draft.answer)

@@ -185,6 +185,11 @@ def test_ranking_continuation_deduplication_and_bounds(example_chat):
     assert result["reply_example_sources"][0]["prompt_timestamp"] is None
     samples = model.calls[-1]["reply_examples"]
     assert samples[0]["reply"].startswith("exam")
+    temporary = send(c, pid, "I'm nervous", recent_turns=recent, temporary_context={}).raise_for_status().json()
+    assert temporary["reply_examples"] == [
+        {**source, **text} for source, text in zip(temporary["reply_example_sources"], samples)
+    ]
+    assert not result["reply_examples"]
     assert len(samples) == len({s["reply"] for s in samples}) == 3
     assert all(len(s["prompt"]) <= 120 and len(s["reply"]) <= 180 for s in samples)
     model.intent = "switch"

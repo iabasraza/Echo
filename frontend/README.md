@@ -42,12 +42,14 @@ browser code or `VITE_*` variables.
 ## Learn the flow
 
 1. **App.tsx** loads the profile list and lets you create/select a profile.
-   React state holds what is currently visible. Only selected IDs go into
-   localStorage; chat text and transcript files do not.
-2. **Workspace.tsx** loads sessions and their stored turns. Sending a message
-   includes the session's current revision. Python decides whether to answer,
-   decline for lack of evidence, or save an explicitly selected statement.
-   After success, the UI reloads stored turns rather than inventing a reply.
+   React holds the current screen. Only the selected profile ID goes into localStorage.
+2. **Workspace.tsx** opens a temporary chat and lists saved conversations.
+   **temporaryChat.ts** keeps up to eight messages in the tab and limits
+   follow-up context to 4,000 characters. Closing, switching or reloading
+   clears temporary messages and mood. Configured providers still process
+   messages and selected context. Use **Save chat** before sending to keep
+   future turns locally. Saved requests include the current session revision
+   and the interface reloads the stored turns after success.
 3. **api.ts** gives the components typed JSON requests and readable errors.
    A 409 session conflict refreshes the conversation before a deliberate retry;
    there is no automatic chat resubmission. Provider errors keep the draft.
@@ -67,11 +69,12 @@ state. Read effects cancel requests when their selection changes.
 
 ## Try it without a model key
 
-Create a profile and a new chat. Type “I prefer studying in the evening”, select
-**Save this message as live memory**, and save. This explicit action stores the
-exact statement locally and does not call the model. Open **Memory** to retract
-it; retraction stops future use as evidence but preserves earlier chat turns.
-Reload to check persistence.
+Create a profile. Type “I prefer studying in the evening”, select
+**Remember for future chats**, and click **Save memory**. Only this statement
+is stored in temporary mode. Saving a statement works without a model key.
+Open **Memory** to retract, restore or delete it. Withdrawing an active
+statement clears temporary context. Saved messages and quotes remain visible.
+Reload and choose an existing chat from the menu to reopen its stored turns.
 
 Import `../backend/tests/fixtures/whatsapp_sample.txt` into a tutorial profile
 using day-first dates. It contains fictional messages. Click **Build search
@@ -87,14 +90,14 @@ Explicit memory saves still work locally.
 Try a mixed request such as “How was your day and where did we first meet?”
 Echo labels the conversational part as an AI simulation. **From sources**
 marks the recall portion when it has citations. **Unconfirmed** marks a
-reminder when Echo lacks evidence. The split survives a reload.
+reminder when Echo lacks evidence. The split survives a reload in saved chats.
 
 **Inspect sources** displays the saved exact quotes and IDs from a reply,
 labelled as imported message or live memory. It does not display the whole
 surrounding transcript or treat a quote as a guarantee of factual correctness.
 Saved quotes describe the evidence at reply time; memories may later be retracted.
 
-Frontend tests cover explicit memory requests, stored-turn display, source quotes,
+Frontend tests cover temporary context and storage, memory creation and deletion, stored-turn display, source quotes,
 retraction, provider failure drafts, conflict revisions, file-to-JSON submission,
 browsing without an empty query, error normalization, and multi-page evidence.
 Review tests additionally cover explicit style enablement, retained drafts, stale

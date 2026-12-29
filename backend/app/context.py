@@ -70,10 +70,10 @@ class Evidence:
 
 
 def collect_evidence(retrieval: RetrievalService, profile_id: str, query: str,
-                     min_score: float, state: SessionContext | None) -> Evidence:
+                     min_score: float, *, include_memories: bool) -> Evidence:
     with retrieval.database.sessions() as session:
         has_history = session.scalar(select(Conversation.id).where(Conversation.profile_id == profile_id).limit(1))
-        candidates = select_memories(session, profile_id, query) if state else []
+        candidates = select_memories(session, profile_id, query) if include_memories else []
     hits = retrieval.search(profile_id, query, limit=5, min_score=min_score)["items"] if has_history else []
     memories = []
     memory_budget = 4000

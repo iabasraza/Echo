@@ -39,11 +39,11 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 ## Privacy and product flow
 
 ### Phase 12 - Make retention a choice
-**Planned.** The current browser saves exchanges. The target default for new chats is temporary, with long-term learning off. Existing saved sessions must remain available.
+**Complete.** New chats start temporary. Choose "Save chat" before the first message to keep a conversation locally. Existing saved chats reopen from the conversation menu.
 
-- Keep a bounded working context in memory for temporary chats. Send no session creation request and write no turns, mood, summaries or indexes from that chat. Explain provider processing separately.
-- Offer "Save chat" independently from "Remember for future chats". Let users review, retract and delete new memories. Never silently promote model replies or fictional details to profile facts.
-- **Acceptance.** Follow-ups work while temporary chat is open. Closing it clears the context. Database and browser storage checks find no new chat content. Saved chats reopen correctly. Saving a chat alone teaches no cross-chat facts.
+- **Temporary chats.** The tab holds up to eight messages and the current mood. Closing, switching or reloading clears them. Configured providers still process messages and selected context.
+- **Remember for future chats.** Save only the words you choose. Review, retract, restore or delete them in Memory. Saving a conversation never adds profile facts on its own.
+- **Verified.** Temporary follow-ups work without creating a session or changing SQLite or browser storage. Existing chats and memories survive the upgrade. Generated scenes stay out of memory.
 
 ### Phase 13 - Make chat the main experience
 **Planned.** Guide the user from a transcript to a conversation in one flow. Keep advanced controls accessible without requiring familiarity with indexing or retrieval.

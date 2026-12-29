@@ -1,73 +1,82 @@
-# Echo
+<p align="center">
+  <img src="banner%20and%20logo/echo.%20Signal%20Waves.png" alt="Echo — Grounded AI Conversation Simulation" width="100%" />
+</p>
 
-Upload a conversation and choose whose replies Echo should model. Echo is an AI
-simulation. The [development plan](DEVELOPMENT_PLAN.md) tracks eight phases
-from personality review to deployment, including a fictional present, dynamic
-moods and temporary chat. **New chats are temporary by default.**
-Saving individual facts for future chats is a separate choice.
+<h1 align="center">Echo</h1>
 
-**Current stage:** a local React workspace connected to a working FastAPI backend.
-The backend parses WhatsApp exports and explicit undated speaker-labelled text,
-stores conversations in SQLite, and supports message browsing, keyword search,
-semantic retrieval, reviewable summaries and references, and JSON export.
-Saved sessions persist turns, track a simple topic, and keep explicitly saved
-live memory separate from imported history.
-Each profile can also analyze a speaker's writing patterns and apply reviewed
-presentation settings to model replies.
-The grounded chat endpoint is implemented with an OpenAI adapter; provider behavior
-is tested with mocked HTTP responses. The frontend supports profile selection,
-saved chat sessions, guided transcript import, background history preparation,
-citation inspection, live-memory review, style settings, and source-backed
-summary/reference review. A live hosted-model evaluation
-remains pending.
+<p align="center">
+  <strong>Local-first AI conversation simulation grounded in your own chat archives.</strong><br />
+  Upload a conversation, choose both participants, review observed communication habits, and chat with an AI that separates present-day banter from source-cited shared history.
+</p>
 
-## Progress
+<p align="center">
+  <a href="https://github.com/iabasraza/Echo/actions/workflows/checks.yml">
+    <img src="https://github.com/iabasraza/Echo/actions/workflows/checks.yml/badge.svg?branch=main" alt="CI Checks" />
+  </a>
+  <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+" />
+  <img src="https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/React_19-TypeScript_&_Vite-61DAFB?logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/Storage-SQLite_%2B_ChromaDB-0C3B2E" alt="SQLite + ChromaDB" />
+</p>
 
-| Checkpoint | Status | What works |
+<p align="center">
+  <a href="#features">Features</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#workflows--capabilities">Workflows</a> •
+  <a href="#api-reference">API Reference</a> •
+  <a href="#testing--evaluation">Testing</a> •
+  <a href="#security-privacy--operations">Operations</a> •
+  <a href="#project-structure">Project Structure</a>
+</p>
+
+---
+
+> **Simulation & Privacy Notice:** Echo is an AI simulation, not a real person. **New chats are temporary by default** (held only in your browser tab). Saving a chat session or remembering individual facts for future chats are separate, explicit opt-in choices. Transcripts, embeddings, and SQLite databases remain on your machine; only bounded context for configured chat replies is sent to your LLM provider.
+
+---
+
+## Features
+
+| Capability | What It Does |
+| --- | --- |
+| **Transcript Ingestion** | Imports dated WhatsApp exports (`day-first` / `month-first`) and explicit undated speaker-labelled `.txt` files into SQLite with duplicate protection, pagination, keyword search, and JSON export. |
+| **Reviewable Persona & Style** | Analyzes speaker-pair habits locally across 9 dimensions (address, humor, reply length, greetings, comfort, disagreement, language switching, etc.) with separate approval for personal cues and optional writing-style controls. |
+| **Shared Conversation Engine** | Plans every turn to handle casual present-day scenes, historical recall, or mixed questions in one message—checking factual claims against exact source quotes before replying. |
+| **Hybrid Retrieval & Reply Examples** | Combines local `all-MiniLM-L6-v2` vector search (ChromaDB) with rarity-weighted lexical matching (including Urdu/Roman Urdu aliases). Opt-in tone examples are retrieved separately and never count as factual citations. |
+| **Adaptive Conversation Mood** | Adjusts conversational pace, humor, and initiative per chat with gradual 30-minute recovery toward neutral, plus instant **Reset mood** and disable controls. |
+| **Temporary Chats & Live Memory** | Starts every chat in temporary mode (up to 4 exchanges in tab memory). Saved sessions persist turns locally, while **Remember for future chats** manages standalone live memories with full retraction, restoration, and deletion. |
+| **Summaries, Timeline & Review** | Generates local extractive summaries, people/topic/event candidates, and a chronological event timeline—all source-linked with revision-checked confirm, correct, and reject workflows. |
+| **Local Operations & Guardrails** | Ships with optional `ECHO_API_TOKEN` bearer auth, privacy-safe `X-Request-ID` JSON request logging, per-process rate limits, consistent SQLite backups, and full profile deletion. |
+
+---
+
+## Project Status
+
+Echo tracks its original engineering foundation alongside Phases 8–15 in [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
+
+| Area | Status | Highlights |
 | --- | --- | --- |
-| Backend foundation | Complete | FastAPI server, health endpoint, interactive API docs, Python dependencies |
-| Transcript parsing | Implemented and tested | Dated WhatsApp exports and explicit undated speaker labels, multiline text, Unicode, source lines, JSON export |
-| Structured storage | Implemented and tested | Profiles, transactional imports, SQLite persistence, duplicate protection, pagination, keyword search, conversation export |
-| Semantic retrieval | Implemented and smoke-evaluated | Local embeddings, bounded context chunks, persistent ChromaDB indexes, source-linked results, stale-index detection |
-| Summaries and references | Implemented with local rules | Extractive segment summaries, participant labels, candidate topics/events, source inspection, correction and review |
-| Grounded AI replies | Implemented; provider tested with mocks | Responses API adapter, bounded evidence/history, exact-quote citation checks, uncertainty and provider failure handling |
-| Conversation continuity | Implemented; model behavior mocked | Persistent sessions/turns, topic-aware short follow-ups, question cooldown, explicit live memory and retraction |
-| Style profiles | Implemented; generation mocked | Speaker-scoped statistics, reviewed settings, prompt integration, turn snapshots, local diagnostics |
-| Conversation persona | Phase 8 complete | Review nine conversation habits with examples and separately approve personal forms of address |
-| Conversation engine | Phase 9 complete | Continue a simulated day, recall shared history and inspect the sources behind a mixed answer |
-| Reply examples | Phase 10 complete | Search the chosen pair’s replies for tone with separate approval and inspect examples independently of factual sources |
-| Chat retention | Phase 12 complete | Temporary by default, optional saved sessions and independent memory review, retraction and deletion |
-| Conversation mood | Phase 11 complete | Adapt pace, humor and initiative per chat, with gradual recovery and reset controls |
-| Web interface | Phase 13 complete | Guided upload, speaker confirmation, background preparation and persona review. Chat opens first, with archive and settings in Tools |
-| Conversation evaluation | Phase 14 release held | [Local model comparison](output/evaluation/report.md) across four language groups with [offline human review](output/evaluation/review.html) |
-| Deployment readiness | Phase 15 verified locally | [Operating limits, measurements, restore and rollback](backend/README.md#phase-15-local-operations) · Remote release pending |
+| **Foundation (Milestones 1–10)** | Complete | FastAPI server, WhatsApp & undated parsers, SQLite storage, hybrid ChromaDB retrieval, extractive artifacts, grounded OpenAI adapter, sessions, style profiles, bearer auth, backups, and CI. |
+| **Phase 8 — Conversation Persona** | Complete | Local speaker-pair habit review across 9 patterns with separate opt-in for personal forms of address and cues. |
+| **Phase 9 — Conversation Engine** | Complete | Unified turn planner for casual scenes, historical recall, and mixed messages with independent claim/quote verification. |
+| **Phase 10 — Reply Examples** | Complete | Separate local search for pair-scoped tone examples (opt-in) inspected independently of factual citations. |
+| **Phase 11 — Conversation Mood** | Complete | Per-chat pace, humor, and initiative with 30-minute decay, topic softening, and instant reset/toggle controls. |
+| **Phase 12 — Chat Retention** | Complete | Temporary chats by default; optional saved sessions and independent live-memory review, retraction, and deletion. |
+| **Phase 13 — Web Workspace** | Complete | Guided import, speaker confirmation, background history preparation, persona review, chat-first layout, and Tools drawer. |
+| **Phase 14 — Fidelity Evaluation** | Automated checks passed · Human review pending | 29/29 fictional cases passing locally across 4 language groups ([report](output/evaluation/report.md) · [offline review UI](output/evaluation/review.html)). |
+| **Phase 15 — Deployment Readiness** | Verified locally · Remote release pending | Loopback production checks, job limits, cancel/resume, backup/restore, and rollback ([operations guide](backend/README.md#phase-15-local-operations)). |
 
-See [Tests](#tests) for the current verification commands.
-The frontend suite covers explicit saves, source display, retraction, provider
-errors, conflict refresh, file-to-JSON import, browsing queries, and API errors/paging.
-Undated tests cover explicit boundaries, unknown dates, empty source messages,
-provenance, legacy database migration/backup/rollback, export, retrieval, artifacts,
-style, mocked chat, and CLI export.
-Review-panel tests cover explicit style enablement, suggestion/draft separation,
-local diagnostics, stale analysis, scoped generation, linked evidence, corrections,
-confirm/reject payloads, revision conflicts, validation failures, and unsaved-edit guards.
-The backend suite covers parsing, API
-validation, profile isolation, persistence after restart, transaction rollback,
-duplicate detection, search, and export fidelity. Retrieval tests also cover
-chunk bounds, provenance, model changes, incomplete builds, and stale indexes.
-Artifact tests cover source links, segment boundaries, profile isolation,
-correction validation, revision conflicts, atomic generation, and review persistence.
-Chat tests cover prompt boundaries, unsupported questions, quote/source validation,
-profile isolation, provider retries, rate limits, refusals, and configuration loading.
-Session tests cover restart persistence, concurrent writes, history/memory budgets,
-follow-up cooldowns, explicit memory provenance, retraction, and atomic saves.
-Style tests cover source scoping, bounded analysis, configuration revisions,
-stale samples, prompt/evidence separation and stored style snapshots.
-The import/search/export flow has also been checked against the running HTTP server.
+---
 
-## Run locally
+## Quick Start
 
-Development currently uses Python 3.12 on macOS. From the repository root:
+### Prerequisites
+- **Python 3.12+** (tested on macOS)
+- **Node.js 22.12+** (tested with Node 24)
+- An OpenAI API key *(optional — imports, search, persona/style analysis, timeline, and artifact review all run locally without any API key)*
+
+### 1. Start the Backend
 
 ```sh
 cd backend
@@ -77,266 +86,14 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-- [Health endpoint](http://127.0.0.1:8001/health) returns `{"status":"ok"}`.
-- [Interactive API docs](http://127.0.0.1:8001/docs) let you create profiles,
-  import transcripts, browse messages, and export conversations.
+- Health check: [`http://127.0.0.1:8001/health`](http://127.0.0.1:8001/health) → `{"status":"ok"}`
+- Interactive API docs: [`http://127.0.0.1:8001/docs`](http://127.0.0.1:8001/docs)
+- SQLite database is created automatically at `backend/data/profiles/echo.db`.
+- Semantic indexing uses a local `all-MiniLM-L6-v2` ONNX model via ChromaDB (~79 MB download on first nonempty index build; offline thereafter, with anonymized telemetry disabled).
 
-Stop the server with **Ctrl+C**. Imports, search, and artifact review need no API key.
-Model-generated chat replies require local OpenAI configuration; see below.
-The application creates its SQLite database automatically at
-`backend/data/profiles/echo.db`. Configuration currently uses that fixed local
-path. Startup loads the LLM settings from `backend/.env`; process environment
-variables take precedence. Database and embedding paths remain fixed.
-Semantic retrieval uses a local `all-MiniLM-L6-v2` ONNX embedding model and
-ChromaDB. The first nonempty index build downloads the model (about 79 MB);
-subsequent builds and searches can run offline with the cached files. Message
-text is embedded locally. Chroma's anonymized telemetry is disabled. Chat sends
-selected context to OpenAI when configured.
+### 2. Configure the LLM Provider *(for chat replies)*
 
-## Open the web interface
-
-Keep the backend running on port **8001**. In a second terminal, from the
-repository root (Node.js 22.12+; tested with Node 24):
-
-```sh
-cd frontend
-npm ci
-npm run dev
-```
-
-Open [Echo workspace](http://127.0.0.1:5173/). Vite forwards API requests to
-FastAPI on the same browser origin. This is a local development setup; it is
-not a published deployment. The backend still serves its API docs on port 8001.
-
-1. Create a profile and choose **Set up a chat**. You can use a saved import or
-   select a `.txt` file. Choose the date order for WhatsApp or enter the exact
-   participant labels for undated text. Click **Import transcript**.
-2. Choose **I am** and **Model replies from**, then **Confirm speakers**.
-   Echo prepares your history locally while you review how the other person
-   replies. The first run may download a model of about 79 MB.
-3. Review the suggested habits. Expand **More patterns and personal cues** to
-   edit optional settings. Sharing example exchanges with the model is opt-in.
-   Choose **Enable persona and start chat** to open a fresh AI simulation.
-4. Start typing in temporary mode or choose **Save chat** before the first
-   message. To keep just one statement across chats, select **Remember for
-   future chats** and click **Save memory**. Manage it under **Tools → Memory**.
-5. Use **Inspect sources** below a cited reply to see the evidence. Open
-   **Tools → Transcript** to search the original messages directly.
-
-If you leave during preparation, reopen the same profile. Echo checks progress
-and offers **Resume preparation** or **Retry preparation** when needed.
-Choose **Continue setup** or **Import transcript** to reopen a saved import.
-You may need to reselect speakers and review unsaved edits. Existing saved
-chats reopen from the conversation menu. If model settings are missing, open
-**How to connect** for instructions. Local setup and archive search still work.
-
-The browser stores only the selected profile ID in localStorage. SQLite holds
-imported transcripts, saved turns and explicitly remembered statements.
-Temporary chat stays in the tab. Keep provider keys on the server.
-The UI displays saved source quotes and identifiers, rather than full surrounding
-source records. The **Style** and **Review** tabs expose the existing style and
-artifact APIs; the API docs remain available for full endpoint inspection.
-
-```sh
-cd frontend
-npm test          # UI and API client tests with mocked network responses
-npm run build     # TypeScript checks and production assets in frontend/dist
-npm run preview   # Local build preview, still needs backend on port 8001
-```
-
-Chrome checks used the production build with fictional transcripts, local
-embeddings and a local chat model. The 390 px flow imported undated text and
-received a greeting. The 1366 px flow imported a WhatsApp export and received
-a cited answer. A 768 px check exercised reload, retry and missing credentials.
-No hosted model call was made.
-
-### Import speaker-labelled text without dates
-
-In **Import transcript**, choose **Speaker-labelled text (undated)**. Choose your `.txt` file
-and enter every participant label exactly as it appears, one per line **without
-its trailing colon**. For example, enter `Sara` and `Ali` for this fictional file:
-
-```text
-Sara:
-Shall we study Python?
-A checklist:
-Practice functions
-
-Ali:
-Good idea.
-```
-
-Only standalone lines matching the configured labels plus `:` begin a message;
-`A checklist:` stays inside Sara's text. Inline `Sara: message` is not this format.
-Matching participant-label lines inside message content are inherently ambiguous;
-review the imported messages under **Tools → Transcript**. Empty source messages are retained
-and skipped by retrieval/style analysis. File order, raw records, and source lines
-are preserved. Timestamps and raw timestamps are `null`, shown as **Date unknown**.
-No dates or elapsed times are inferred, including in model context.
-
-API imports use `transcript_format: "speaker-labelled"`, `speakers: ["Sara", "Ali"]`,
-and no `date_order`. Existing WhatsApp requests remain valid with `date_order` and
-an omitted format. Duplicate detection still covers the whole normalized file in
-one profile; selecting different labels does not create a second copy.
-
-On first startup with an older SQLite database, Echo creates a local
-`backend/data/profiles/echo.pre-undated-<id>.db` backup, then upgrades the schema
-transactionally. Historical records, constraints, indexes, and triggers are
-preserved; failure rolls back the upgrade. Backups contain private data and remain
-under the same Git-ignored directory. Fresh databases need no migration backup.
-
-### Set up a conversation persona
-
-1. To change a reviewed persona, open **Tools → Persona**. Choose the transcript, **I am**
-   and **Model replies from**. The order matters.
-2. Select **Preview habits** to inspect consecutive replies and examples locally.
-   Expand the matches for greetings, comfort, disagreement, language switching
-   and topic openings. A match is a clue, especially in group chats where the
-   intended recipient may be unclear.
-3. Edit the estimates. Set optional patterns to **No preference** to leave them
-   out. To use a possible nickname or tone cue, approve it separately. Both
-   default to **Do not use** and stay out of **Use suggested habits**.
-4. Check **Enable persona for future replies** and click **Save reviewed persona**.
-   The choice applies to this profile. Changing speakers requires a new preview.
-   Saved Style settings take precedence where the two overlap.
-5. Optionally check **Share matching reply examples with the model** and save.
-   This lets Echo send up to three short exchanges from this pair to guide
-   conversational replies. Both sides can contain private details. Leave this
-   off to use only the reviewed habits for tone. Clear it and save to revoke.
-6. On a reply that used examples, open **View tone examples** to see the
-   excerpts and their dates. **Inspect sources** shows evidence for factual
-   answers separately. A tone example never counts as a citation.
-
-The preview needs neither an index nor a model. Historical chat still searches
-the entire profile. Use separate profiles for archives that must stay separate.
-See [persona analysis](backend/README.md#conversation-persona) for details.
-
-### Adjust Echo’s mood
-
-Open **Echo’s mood** above the messages. The setting starts on for each chat.
-Asking Echo to slow down, joking or sharing good news can shift the pace.
-Try “Can we take things slowly?” followed by “Why so quiet?” A topic change
-softens the effect. Each step fades after 30 minutes. **Reset mood** brings
-Echo back to neutral. Clear **Adapt mood in this chat** to turn it off.
-
-These controls leave the persona and messages intact. The current state
-affects conversational tone only. The model can still miss a cue. See the
-[API details](backend/README.md#conversation-mood) for stateless requests.
-
-### Review style and derived records
-
-- **Style:** enter a participant's exact transcript label and choose the analysis
-  scope. Analysis saves measured patterns and suggestions, leaving your settings
-  draft unchanged. Copy suggestions into the draft if useful, review the controls,
-  explicitly select enablement, and click **Save reviewed settings**. Manual settings
-  also work without analysis. The local sample checker uses the saved revision,
-  not the unsaved draft; it does not assess tone, identity, or factual accuracy.
-- **Review:** choose a conversation scope and generate summaries/references using
-  local rules. Filter by record kind or status, open a record, and inspect current
-  linked source messages alongside the original generated content/evidence. Confirm
-  or reject the saved record, or edit content/source IDs and save a correction.
-  Corrections preserve original transcript messages and original generated records.
-  Confirm/reject are disabled while edits are unsaved.
-- **Conflicts:** both panels submit the revision they loaded. A 409 keeps the local
-  edits and blocks another write until you deliberately reload the latest saved
-  record. Reload buttons explicitly discard local edits; writes are never retried
-  automatically. Switching panels discards their unsaved drafts too.
-
-These panels use no hosted model calls. Direct HTTP checks with a fictional
-transcript verified analysis, explicit style enablement, sample diagnostics,
-revision conflicts, source inspection, corrections, and preservation on regeneration.
-Automated visual checks for this checkpoint remain pending: the browser tool's
-URL security policy blocked access to the local page. Component tests and the
-TypeScript/build check pass; no replacement browser path was used.
-
-For a learning guide to the React components, see [frontend/README.md](frontend/README.md).
-
-## Request references and automated checks
-
-Echo now adds an `X-Request-ID` response header. If an API request fails, the web
-interface displays that reference beside its error. Use it to find the matching
-JSON request log in the backend terminal. The log includes the method, route
-**template**, status, duration, and outcome; it excludes request/response bodies,
-queries, raw URLs, client-supplied request IDs, headers, client addresses, and
-profile/session IDs. Default Uvicorn access logging is disabled at application
-startup because it would otherwise include raw URLs. Unexpected errors return a
-generic JSON response; Uvicorn exception details and retrieval errors are redacted.
-Third-party/custom process logging is outside this request-log contract.
-
-The [Checks workflow](https://github.com/iabasraza/Echo/actions/workflows/checks.yml)
-runs on pushes to `main`, pull requests, and manual dispatch. Separate jobs run
-Python 3.12 tests plus `pip check`, and Node 24 `npm ci`, UI tests, TypeScript, and
-the production build. Actions are pinned to commit hashes; workflow permissions
-are read-only. Tests use fictional input/mocked providers without credentials or
-hosted-model evaluation. CI does not deploy, upload private data, or run the
-opt-in real embedding evaluation. Repository branch-protection settings are not
-changed by adding a workflow.
-
-See [backend/README.md](backend/README.md#request-logging-and-ci--api-090) for
-log fields, privacy limits, and how to reproduce a failed CI check locally.
-
-## Access control, backups, and data deletion
-
-- **Bearer-token access control (`ECHO_API_TOKEN`):** leave blank for local-only
-  development. Before exposing Echo beyond localhost, set a strong random value
-  in `backend/.env` or the process environment. Every route except `GET /health`
-  (including `/docs` and `/openapi.json`) then requires
-  `Authorization: Bearer <token>`, verified with constant-time comparison and
-  never logged. The web workspace prompts for this token and holds it in tab memory until reload. Use HTTPS for remote access.
-- **SQLite backups:** from `backend/`, create a consistent owner-only (`0600`)
-  backup while the app is running:
-
-  ```sh
-  python scripts/manage_data.py backup --dest data/profiles/echo-backup.db
-  ```
-
-- **Profile data deletion:** permanently remove one profile, its transcripts,
-  derived artifacts, chat sessions, live memories, style settings, and semantic
-  index collection via API (`DELETE /profiles/{profile_id}`) or CLI:
-
-  ```sh
-  # Also cleans up owned snapshots for a profile deleted by an older version.
-  python scripts/manage_data.py delete-profile --profile-id <id>
-  ```
-
-## Try the current workflow
-
-1. In the interactive docs, call `POST /profiles` with
-   `{"name":"Learning profile"}` and copy the returned ID.
-2. Call `POST /profiles/{profile_id}/imports` using that ID and this JSON body:
-
-   ```json
-   {
-     "title": "Python discussion",
-     "date_order": "day-first",
-     "transcript": "14/10/2026, 09:01 - Ali: Shall we study Python?\n14/10/2026, 09:02 - Sara: Yes, let's start with functions."
-   }
-   ```
-
-3. Call `GET /profiles/{profile_id}/messages`. Set `q` to `functions` to find
-   Sara's message, or leave it unset to browse all messages.
-4. Repeat the import to see duplicate protection: HTTP **409**, with no extra
-   messages saved.
-5. Use the returned conversation ID with the export endpoint to inspect all
-   records, including stable IDs and source text.
-6. Call `POST /profiles/{profile_id}/memories/index` to build the semantic index.
-   The first build may take longer while the model downloads.
-7. Call `GET /profiles/{profile_id}/memories/search` with `q` set to
-   `What are our plans for learning to code?`. Results contain ranked passages,
-   similarity scores, source messages, and character spans. Rebuild the index
-   after importing more conversations.
-8. Call `POST /profiles/{profile_id}/artifacts/generate`, then
-   `GET /profiles/{profile_id}/artifacts` with `kind=summary` to see extractive
-   summaries. Use `kind=person`, `event`, or `topic` to inspect reference candidates.
-9. Copy an artifact ID into `GET /profiles/{profile_id}/artifacts/{artifact_id}`
-   to inspect the source messages. Use PATCH on the same path to confirm,
-   correct, or reject it. See the review example below.
-10. After configuring the model, use `POST /chat` with the profile ID and a question
-    to generate a reply with validated source quotes.
-
-## Grounded chat
-
-Create or edit `backend/.env` using [the configuration template](backend/.env.example):
+Copy `backend/.env.example` to `backend/.env` and configure a model that supports the OpenAI Responses API and [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs):
 
 ```env
 LLM_PROVIDER=openai
@@ -346,242 +103,164 @@ LLM_TIMEOUT_SECONDS=20
 LLM_MAX_OUTPUT_TOKENS=1600
 ```
 
-Choose a model available to your API project that supports the Responses API and
-[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
-The model is explicitly configured; Echo does not select one automatically.
-Restart the server after changing settings. Never commit the real `.env` file.
+Restart Uvicorn after editing `backend/.env` (process environment variables take precedence). Never commit real `.env` files.
 
-Import conversations and build the selected profile's semantic index, then use:
+### 3. Open the Web Workspace
 
+Keep the backend running on port **8001**. In a second terminal:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [`http://127.0.0.1:5173/`](http://127.0.0.1:5173/) (Vite proxies API requests to FastAPI on the same origin).
+
+#### Guided Workspace Flow
+1. **Import:** Create a profile, click **Set up a chat**, and upload a `.txt` export (WhatsApp or undated speaker-labelled) or reuse a saved import.
+2. **Confirm Speakers:** Select **I am** and **Model replies from**. Echo prepares your semantic index locally in the background while you review habits (supports **Cancel**, **Resume**, and **Retry**).
+3. **Review Persona:** Inspect the suggested communication habits, expand **More patterns and personal cues** to edit optional cues, decide whether to share reply examples, and click **Enable persona and start chat**.
+4. **Chat:** Start in **temporary mode** or click **Save chat** before sending the first message. Select **Remember for future chats** → **Save memory** to keep a single statement across chats.
+5. **Inspect & Manage:** Click **Inspect sources** on cited replies, **View tone examples** on example-guided replies, or open **Tools** for **Transcript**, **Memory**, **Timeline**, **Persona**, **Style**, and **Review**.
+
+---
+
+## Architecture
+
+```text
+┌───────────────────────────────────────────────────────────────────────────┐
+│                         React + TypeScript Workspace                      │
+│   Chat (Temporary / Saved) · Guided Setup · Persona · Mood · Tools Drawer │
+└────────────────────────────────────┬──────────────────────────────────────┘
+                                     │ HTTP / JSON (Vite proxy → :8001)
+┌────────────────────────────────────▼──────────────────────────────────────┐
+│                             FastAPI Backend                               │
+│                                                                           │
+│  ┌──────────────┐   ┌──────────────┐   ┌───────────────────────────────┐  │
+│  │   Parsers    │──▶│    SQLite    │──▶│ Local Analyzers & Generators  │  │
+│  │  WhatsApp &  │   │ Profiles,    │   │ • Persona habits & cues       │  │
+│  │  Undated TXT │   │ Messages,    │   │ • Writing style metrics       │  │
+│  └──────────────┘   │ Sessions,    │   │ • Extractive summaries &      │  │
+│                     │ Live Memory  │   │   event timeline              │  │
+│                     └──────┬───────┘   └───────────────────────────────┘  │
+│                            │                                              │
+│            ┌───────────────┴───────────────┐                              │
+│            ▼                               ▼                              │
+│  ┌──────────────────────┐       ┌────────────────────────┐                │
+│  │   Hybrid Retrieval   │       │  Reply-Example Search  │                │
+│  │  ChromaDB (MiniLM) + │       │  Pair-scoped adjacent  │                │
+│  │  Lexical / Urdu map  │       │  exchanges (opt-in)    │                │
+│  └──────────┬───────────┘       └───────────┬────────────┘                │
+│             └──────────────┬────────────────┘                             │
+│                            ▼                                              │
+│  ┌─────────────────────────────────────────────────────────────────────┐  │
+│  │                    Shared Conversation Engine                       │  │
+│  │  Plan Turn → Build Bounded Context → Generate (OpenAI / Local) →    │  │
+│  │  Validate Exact Quotes, Grounding (City/Price/Denials) & Claims     │  │
+│  └─────────────────────────────────────────────────────────────────────┘  │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Workflows & Capabilities
+
+### Grounded Chat & Verification
+- **Unified Turn Planning:** Every message starts with a structured planning call over bounded recent turns. Casual turns can invent and continue a present-day scene without polluting the evidence index.
+- **Mixed Questions:** Asking *"How was your day and where did we first meet?"* splits the reply into conversational banter and source-backed recall, separating **Inspect sources** from casual text.
+- **Strict Grounding:** Historical answers must cite retrieved message IDs or active live-memory IDs with **exact quotes**. City and price questions are checked against surrounding denials, cancellations, or proposals; a separate verification call confirms that citations support every factual claim before a turn is returned or saved (unsupported verdicts return HTTP `502`).
+- **Bounds & Resilience:** Questions are capped at 220 characters; up to 8 recent turns (≤ 4,000 chars) and up to 3 reviewed summary hints are forwarded. Provider timeouts, connection errors, and 5xx responses retry once; rate limits return `429` with `Retry-After`, exhausted timeouts `504`, outages `503`, and model refusals `refused`.
+
+### Temporary Chats, Saved Sessions & Live Memory
+- **Temporary by Default:** The browser keeps up to 4 exchanges and mood state in tab memory via `temporary_context`. Reloading, closing, or switching chats clears it without creating a SQLite session.
+- **Persistent Sessions:** Opt in via **Save chat** (`POST /profiles/{profile_id}/sessions`). Turns persist across restarts with optimistic concurrency (`session_revision`; stale writes return `409`), topic tracking, and duplicate/cooldown-controlled optional follow-up questions.
+- **Independent Live Memory:** **Remember for future chats** saves explicit user statements (`source=live`) shared across sessions within the same profile, searchable via rarity-weighted keywords + Urdu/Roman Urdu aliases (up to 20 statements / 4,000 chars). Retracting or deleting a memory resets recent context, topics, and follow-ups across the profile.
+
+### Transcript Formats & Migrations
+- **WhatsApp Exports:** Supports standard dated WhatsApp exports with explicit `date_order` (`day-first` or `month-first`), multiline messages, Unicode, and source line preservation.
+- **Undated Speaker-Labelled Text:** Choose **Speaker-labelled text (undated)** and list exact participant labels (one per line without trailing colons). Only standalone `Label:` lines start a message; timestamps remain `null` (**Date unknown**) and are never inferred.
+- **Automatic Schema Upgrades:** On startup with an older SQLite DB, Echo creates a local backup (`backend/data/profiles/echo.pre-undated-<id>.db`) and upgrades transactionally with rollback on failure.
+
+<details>
+<summary><strong>Examples: Undated Transcript Format & Standalone CLI Parser</strong></summary>
+
+#### Undated speaker-labelled input (`speakers: ["Sara", "Ali"]`)
+```text
+Sara:
+Shall we study Python?
+A checklist:
+Practice functions
+
+Ali:
+Good idea.
+```
+*Only standalone lines matching a configured label plus `:` start a new message (`A checklist:` stays inside Sara's message).*
+
+#### Standalone CLI parser (from `backend/` with `.venv` active)
+```sh
+python -m app.parser tests/fixtures/whatsapp_sample.txt \
+  --date-order day-first \
+  --output data/profiles/default/processed/sample.json
+```
+*(Refuses to overwrite an existing output file.)*
+
+</details>
+
+### Persona, Reply Examples, Mood, Style & Artifact Review
+- **Persona (`Tools → Persona`):** Preview local speaker-pair observations across 9 habits before saving. Nicknames and familiarity cues default to **Do not use** and require explicit approval. Saved Style settings take precedence where the two overlap.
+- **Reply Examples:** Opt-in per profile (**Share matching reply examples with the model**). Sends up to 3 short exchanges (≤ 900 chars) from the selected pair for tone guidance only—inspected via **View tone examples** and strictly isolated from factual citations.
+- **Mood (`Echo's mood`):** Adapts energy and playfulness per chat, softens on topic changes, decays one step toward neutral every 30 minutes, and can be reset or disabled at any time without affecting persona or history.
+- **Style & Review Panels (`Tools → Style`, `Tools → Review`, `Tools → Timeline`):** Measure speaker writing patterns locally (bounded to 1,000 messages / 100,000 chars), run offline sample diagnostics, browse chronological events, and confirm/correct/reject extractive summaries and reference candidates with optimistic revision checks (`409` on conflict; original generated records are always preserved).
+
+<details>
+<summary><strong>Examples: Key API Request Payloads (Import, Chat, Session, Live Memory, Style, Artifact)</strong></summary>
+
+#### Import WhatsApp transcript (`POST /profiles/{profile_id}/imports`)
 ```json
 {
-  "profile_id": "your-profile-id",
-  "message": "What were our plans for learning to code?",
-  "recent_turns": [],
-  "min_score": 0.3
+  "title": "Python discussion",
+  "date_order": "day-first",
+  "transcript": "14/10/2026, 09:01 - Ali: Shall we study Python?\n14/10/2026, 09:02 - Sara: Yes, let's start with functions."
 }
 ```
 
-`POST /chat` retrieves up to five passages and returns `answer`, `status`,
-`citations`, the retrieved `context`, any reviewed `summary_ids` used as hints,
-`history_trimmed`, and the provider `model`. Inspect the source messages and
-character spans in `context` to assess the evidence.
-Session requests additionally return `session_id`, `session_revision`, `topic`,
-`retrieval_query`, `follow_up_question`, `live_citations`, `live_memory_context`,
-and `saved_memory_ids`. Live citations point to new user statements, not imports.
-
-- Each ordinary message starts with a structured planning call using bounded
-  recent conversation. Casual replies can invent a present-day detail and
-  continue it. Generated scenes never enter the evidence index.
-- Ask "How was your day and where did we first meet?" to get both parts in one
-  message. Echo reviews each part separately. **Inspect sources** applies to
-  the recall portion. Without enough evidence, Echo returns
-  `insufficient_evidence` with a localized reminder and no citations.
-- For recognized city and price questions, Echo looks for the exact value in
-  a quote and checks the surrounding statement for a denial, cancellation or
-  proposal. A missing or unsupported value leads to a request for a reminder.
-  For example, a booking without a price cannot justify saying the trip was free.
-- An answered reply must cite retrieved historical message IDs or selected live
-  memory IDs with exact quotes from supplied evidence. The two source types use
-  separate citation arrays. Invalid citations that reach validation return 502.
-- After exact quotes pass validation, a separate call to the configured model checks whether
-  the citations support every factual claim in the answer and follow-up. It receives the
-  draft, question, retrieval query, retrieved excerpts, selected live memories, and citations.
-  An unsupported or uncertain historical verdict returns HTTP 502 before Echo saves the exchange.
-  Verification adds one model call per candidate answer and can make judgment errors.
-
-The question is limited to 220 characters to match the current retrieval inputs.
-You may supply up to eight recent user/assistant turns, each up to 1,000 characters;
-only the latest complete turns fitting 4,000 content characters are forwarded.
-For stateless requests, recent turns are client-provided context, not historical
-evidence. Session requests load their history from storage instead. Up to three
-reviewed summary hints are included when all their source IDs occur in retrieval.
-Unreviewed/rejected artifacts and people/event/topic candidates are not forwarded.
-
-**External processing:** configured chat sends the question, bounded recent turns,
-retrieved excerpts, speaker labels/timestamps, and applicable reviewed summary hints
-to OpenAI. Both browser modes can include selected active live memories.
-Saved sessions also supply topic and follow-up context. Conversational generation can receive Echo’s simulated pace and humor.
-With example sharing enabled, the conversational draft also receives
-up to 900 characters of original message text from the selected pair. Requests use `store:false`; this is not a claim of zero data retention.
-Source records and local vector indexes remain on your machine.
-
-Provider timeouts, connection failures, and 5xx errors receive at most one retry.
-Rate limits return 429 with `Retry-After`; exhausted timeouts return 504;
-configuration/connectivity/provider outages return 503. Refusals return `refused`.
-Omitting session fields keeps requests stateless. Session-backed requests save
-validated exchanges; explicit memory saves can be acknowledged without a model.
-
-**Verification:** provider requests/responses are mocked in tests. No live OpenAI
-call has been made for this checkpoint. A successful mocked test is not evidence
-of hosted-model access, output quality, or resistance to all prompt injections.
-
-## Temporary chat
-
-The browser holds up to four exchanges and the current mood in this tab.
-Closing the chat, switching chats or profiles, or reloading clears this context.
-Echo creates no session and saves no turns, mood, summaries or chat index.
-Provider processing still applies. The browser sends `temporary_context: {}`
-with the first `POST /chat`, then returns the previous response's
-`temporary_context` and `mood` alongside bounded `recent_turns`.
-This enables recall of approved profile memories even without a saved session.
-
-**Remember for future chats** applies only to the current draft. In temporary
-mode, this separate action sends only `{"content":"I prefer studying at night."}`
-to `POST /profiles/{profile_id}/live-memories`. It creates a searchable
-statement with no linked session or turn. To ask a question, send it separately.
-
-## Persistent sessions and live memory
-
-1. Create a session with `POST /profiles/{profile_id}/sessions` and body
-   `{"title":"Learning chat"}`. Copy its `id` and initial `revision` (0).
-2. Include both fields in `/chat` requests:
-
-   ```json
-   {
-     "profile_id": "your-profile-id",
-     "session_id": "your-session-id",
-     "session_revision": 0,
-     "message": "What were our Python plans?"
-   }
-   ```
-
-3. Use the returned `session_revision` for the next request. History is loaded
-   automatically; do not also supply `recent_turns`.
-4. Browse saved exchanges with
-   `GET /profiles/{profile_id}/sessions/{session_id}/turns`. Session state and turns
-   survive restarts. A stale revision returns 409; reload the session and check
-   its saved turns before retrying a request whose response was lost.
-
-In a saved session, use a separate memory request to link the statement to its original user turn.
-
+#### Stateless or session-backed chat (`POST /chat`)
 ```json
 {
   "profile_id": "your-profile-id",
   "session_id": "your-session-id",
   "session_revision": 0,
+  "message": "What were our Python plans?"
+}
+```
+
+#### Explicit live memory in a saved session (`POST /chat`)
+```json
+{
+  "profile_id": "your-profile-id",
+  "session_id": "your-session-id",
+  "session_revision": 1,
   "message": "For this demo, I am learning Python.",
   "remember": ["For this demo, I am learning Python."]
 }
 ```
+*(For temporary chats, send `{"content": "I prefer studying at night."}` to `POST /profiles/{profile_id}/live-memories`.)*
 
-Replace the revision with the current value. Each `remember` entry must be an exact
-excerpt from the current message (up to three entries). The request saves a
-user/assistant pair and returns `memory_saved` locally, without retrieval or a
-provider call. If you also have a question, ask it in the next request.
+#### Enable reviewed style (`PATCH /profiles/{profile_id}/style`)
+```json
+{
+  "revision": 1,
+  "settings": {
+    "enabled": true,
+    "length": "brief",
+    "tone": "casual",
+    "emoji_usage": "occasional"
+  }
+}
+```
 
-Active live memories are shared across sessions **within the same profile**;
-turn history remains session-specific. They carry `source=live`. Only statements
-from saved sessions have a `source_turn_id`. Assistant-generated text is never
-automatically saved as a fact. Recalled statements use a separate `live_citations`
-array with memory IDs and exact quotes. They are user assertions, not verified
-truth or evidence of an imported historical event.
-
-Browse `/profiles/{profile_id}/live-memories` and PATCH an item's path with
-`{"active":false}` to exclude it from future live evidence, or `true` to reactivate.
-DELETE the same item to remove the memory and its search terms permanently.
-Retracting or deleting an active memory resets recent context, topics and follow-up questions across the profile. Earlier turns and citations remain visible locally. Other active memories and imported transcripts remain eligible evidence. Restoring a memory makes its saved statement available again.
-Recall searches all active saved memories in the profile using the current question and,
-for brief follow-ups, the session topic. Shared words and supported Urdu/Roman Urdu
-aliases contribute to the ranking. Rarer matches count more, with recency breaking
-ties and filling remaining slots. Up to 20 statements and 4,000 characters reach
-the model. Existing saves become searchable automatically on startup.
-
-The topic is a keyword label from the latest recall request. When the planner
-recognizes a historical follow-up, retrieval also uses the earlier query.
-Continuing a fictional scene leaves that historical topic intact. Follow-up questions
-are a separate response field: they are optional, suppressed after uncertainty,
-refusals and memory acknowledgements, and rate limited to allow at least two
-intervening session exchanges. Normalized duplicates of the last ten follow-ups
-or recent assistant text are suppressed. Set `allow_follow_up=false` to disable.
-Actual question relevance and multi-turn language quality remain unverified with
-a live model.
-
-## Configurable conversational style
-
-Style controls presentation. Evidence and citations still come from the separate
-historical/live-memory paths. Analysis runs locally and is **disabled by default**;
-it does not enable or overwrite your reviewed settings.
-
-1. Read `GET /profiles/{profile_id}/style` to obtain the current revision (0 before
-   any style has been saved).
-2. Run `POST /profiles/{profile_id}/style/analyze` using a speaker label copied
-   from imported messages:
-
-   ```json
-   {"revision": 0, "speaker": "Ali"}
-   ```
-
-3. Inspect `analysis`, `suggested_settings`, and the source message IDs. The
-   measurements include length, terminal punctuation, common words and normalized
-   repeated phrases, approximate emoji usage, lowercase habits, and script mixing.
-4. Review settings, then PATCH `/profiles/{profile_id}/style` using the new revision:
-
-   ```json
-   {
-     "revision": 1,
-     "settings": {
-       "enabled": true,
-       "length": "brief",
-       "tone": "casual",
-       "emoji_usage": "occasional"
-     }
-   }
-   ```
-
-5. Chat normally. An answered model reply reports the requested `style` revision
-   and settings; session turns retain that snapshot for inspection. To disable,
-   PATCH `{"revision":2,"settings":{"enabled":false}}` using the latest revision.
-
-Other controls include punctuation, capitalization, language, and optional preferred
-words. Values are bounded enums or individual words; there is no free-form persona
-instruction field. Settings apply across the selected profile's sessions. They can
-also be configured manually before analysis. PATCH changes only supplied fields;
-stale revisions return 409.
-
-Analysis samples at most 1,000 matching speaker records, 1,000 text characters per
-usable message, and 100,000 total text characters. Sample limitations/truncation
-are reported. Fewer than 20 usable messages are flagged as a limited sample.
-Latin/Arabic-script mixing is a rough script measure: it does not identify Urdu,
-Arabic, Roman Urdu, personality, or relationships. Unicode emoji counts are
-approximate, and phrases are normalized word sequences rather than authentic quotes.
-New imports in the analyzed scope mark analysis stale; your reviewed settings remain.
-
-`POST /profiles/{profile_id}/style/evaluate` with
-`{"text":"python practice sounds good 🙂"}` compares the supplied text's broad
-metrics with the analyzed baseline and saved settings. It checks simple length,
-emoji and lowercase bands and reports preferred-word presence. It makes no model
-call, does not change the profile, and does not score tone, language identity,
-semantic similarity, or factual grounding.
-
-Only enabled, reviewed settings reach the generation prompt. Raw style samples,
-statistics, phrases and the analyzed speaker's name are not forwarded as style
-context. Optional vocabulary is a diction hint, not evidence or permission to add
-facts. Citation quotes are never rewritten for style. Reminders respect language
-and address settings. Refusals and memory-save messages remain neutral. Style similarity of actual hosted-model
-replies is still unverified; tests use mocked generation and synthetic comparisons.
-
-## Summaries and reference review
-
-This checkpoint needs no API key or model download. It uses **extractive
-summaries**: up to three informative original-message excerpts from each segment
-of 20 imported records, in source order. Excerpts are capped at 500 text characters
-and labelled when truncated. They are selected examples, not a complete account
-of everything discussed or an AI-written paraphrase.
-
-People candidates are participant labels from the export. Topic candidates use
-frequent non-stopword terms; event candidates use English event words such as
-`meeting`, `flight`, and `appointment`. These rules may miss or misclassify
-references, especially in other languages. They do not infer real identities,
-event dates, whether plans happened, or relationships between people.
-
-Every artifact includes source message IDs and starts with review status `pending`.
-Reference candidates also carry `uncertain=true`. That flag describes the original
-rule-based extraction; review status separately records your decision. Inspect
-the supporting messages before reviewing a candidate.
-
-To correct an artifact, PATCH its path with the latest `revision`:
-
+#### Correct an artifact (`PATCH /profiles/{profile_id}/artifacts/{artifact_id}`)
 ```json
 {
   "revision": 1,
@@ -590,207 +269,178 @@ To correct an artifact, PATCH its path with the latest `revision`:
 }
 ```
 
-Use `{"revision":1,"status":"confirmed"}` or
-`{"revision":1,"status":"rejected"}` for decisions without changing fields.
-A correction may also provide `source_message_ids`; all must belong to the same
-conversation. The server returns the updated revision. An outdated revision
-returns HTTP 409 so you can reload before editing again.
+</details>
 
-Original generated text and citations remain available alongside the latest
-reviewed version. Regeneration refreshes pending records and preserves confirmed,
-corrected, and rejected records. It never changes imported messages. Full edit
-history, automatic entity resolution, and AI-written summaries are later work.
-Reviewed summaries can now be supplied to chat as hints alongside source evidence.
+---
 
-The flow so far is:
-
-```text
-WhatsApp text → parser → validated messages → SQLite → browse/search/export
-                                               ↓
-                                      chunks → embeddings → ChromaDB
-                                                               ↓
-                                 question → embedding → ranked source passages
-                                                                  ↓
-                                      bounded prompt → LLM → citation validation → reply
-```
-
-For standalone parsing, run this from `backend` with the virtual environment active:
-
-```sh
-python -m app.parser tests/fixtures/whatsapp_sample.txt \
-  --date-order day-first \
-  --output data/profiles/default/processed/sample.json
-```
-
-The fixture is fictional. Choose a new output filename if one already exists;
-the parser refuses to overwrite files.
-
-## API endpoints
+## API Reference
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Confirm the server responds |
-| POST / GET | `/profiles` | Create or list profiles |
-| POST | `/profiles/{profile_id}/imports` | Parse and save transcript text from JSON |
-| GET | `/profiles/{profile_id}/conversations` | List imported conversations |
-| GET | `/profiles/{profile_id}/messages` | Browse or search using `q`, `conversation_id`, `limit`, and `offset` |
-| GET | `/profiles/{profile_id}/conversations/{conversation_id}/export` | Export a conversation as JSON |
-| GET / POST | `/profiles/{profile_id}/preparation` | Check setup and model configuration or start background history preparation |
-| POST | `/profiles/{profile_id}/memories/index` | Build or rebuild the profile's semantic index |
-| GET | `/profiles/{profile_id}/memories/search` | Search by meaning using `q`, `limit`, and `min_score` |
-| POST | `/profiles/{profile_id}/artifacts/generate` | Generate summaries/references, optionally scoped by `conversation_id` |
-| GET | `/profiles/{profile_id}/artifacts` | Browse using `kind`, `status`, `conversation_id`, `limit`, and `offset` |
-| GET / PATCH | `/profiles/{profile_id}/artifacts/{artifact_id}` | Inspect evidence or review/correct an artifact |
-| POST | `/chat` | Generate a reply using retrieved source passages and optional recent turns |
-| POST / GET | `/profiles/{profile_id}/sessions` | Create or list persistent chat sessions |
-| GET | `/profiles/{profile_id}/sessions/{session_id}` | Read revision, topic, turn count and mood |
-| PATCH | `/profiles/{profile_id}/sessions/{session_id}/mood` | Reset, disable or enable the mood in this chat |
-| GET | `/profiles/{profile_id}/sessions/{session_id}/turns` | Browse saved turns with pagination |
-| GET / POST | `/profiles/{profile_id}/live-memories` | Browse memories or explicitly save a standalone statement |
-| PATCH / DELETE | `/profiles/{profile_id}/live-memories/{memory_id}` | Retract, reactivate or delete a live memory |
-| GET | `/profiles/{profile_id}/persona/speakers` | List speaker labels for a selected `conversation_id` |
-| POST | `/profiles/{profile_id}/persona/preview` | Inspect a local draft based on replies between two participants |
-| GET / PUT | `/profiles/{profile_id}/persona` | Read or replace the reviewed persona with a revision check |
-| GET / PATCH | `/profiles/{profile_id}/style` | Inspect or update reviewed style settings using revisions |
-| POST | `/profiles/{profile_id}/style/analyze` | Measure a selected speaker, optionally scoped by `conversation_id` |
-| POST | `/profiles/{profile_id}/style/evaluate` | Compare supplied text with saved settings and baseline metrics |
+| `GET` | `/health` | Health check (always public) |
+| `POST` / `GET` | `/profiles` | Create or list profiles |
+| `DELETE` | `/profiles/{profile_id}` | Permanently delete a profile, its records, and vector collection |
+| `POST` | `/profiles/{profile_id}/imports` | Parse and store a WhatsApp or undated speaker-labelled transcript |
+| `GET` | `/profiles/{profile_id}/conversations` | List imported conversations |
+| `GET` | `/profiles/{profile_id}/messages` | Browse/search messages (`q`, `conversation_id`, `limit`, `offset`) |
+| `GET` | `/profiles/{profile_id}/conversations/{conversation_id}/export` | Export a conversation as JSON |
+| `GET` / `POST` / `DELETE` | `/profiles/{profile_id}/preparation` | Inspect setup status, start background indexing, or cancel preparation |
+| `POST` | `/profiles/{profile_id}/memories/index` | Synchronously build or rebuild the profile's semantic index |
+| `GET` | `/profiles/{profile_id}/memories/search` | Hybrid semantic + lexical search (`q`, `limit`, `min_score`) |
+| `POST` | `/profiles/{profile_id}/artifacts/generate` | Generate extractive summaries and reference candidates |
+| `GET` | `/profiles/{profile_id}/artifacts` | Browse artifacts (`kind`, `status`, `conversation_id`, `limit`, `offset`) |
+| `GET` | `/profiles/{profile_id}/artifacts/timeline` | Browse chronological event timeline |
+| `GET` / `PATCH` | `/profiles/{profile_id}/artifacts/{artifact_id}` | Inspect linked sources or confirm/correct/reject an artifact |
+| `POST` | `/chat` | Generate a grounded/conversational reply (temporary or session-backed) |
+| `POST` / `GET` | `/profiles/{profile_id}/sessions` | Create or list persistent chat sessions |
+| `GET` | `/profiles/{profile_id}/sessions/{session_id}` | Read session revision, topic, turn count, and mood |
+| `PATCH` | `/profiles/{profile_id}/sessions/{session_id}/mood` | Reset, enable, or disable adaptive mood for a session |
+| `GET` | `/profiles/{profile_id}/sessions/{session_id}/turns` | Paginated history of saved turns |
+| `GET` | `/profiles/{profile_id}/sessions/{session_id}/turns/{turn_id}/reply-examples` | Inspect tone examples used for a specific turn |
+| `GET` / `POST` | `/profiles/{profile_id}/live-memories` | Browse active/retracted memories or save a standalone statement |
+| `PATCH` / `DELETE` | `/profiles/{profile_id}/live-memories/{memory_id}` | Retract, reactivate, or permanently delete a live memory |
+| `GET` | `/profiles/{profile_id}/persona/speakers` | List speaker labels in a selected `conversation_id` |
+| `POST` | `/profiles/{profile_id}/persona/preview` | Preview local speaker-pair habits without saving |
+| `GET` / `PUT` | `/profiles/{profile_id}/persona` | Read or replace the reviewed persona (revision-checked) |
+| `GET` / `PATCH` | `/profiles/{profile_id}/style` | Read or update reviewed style settings (revision-checked) |
+| `POST` | `/profiles/{profile_id}/style/analyze` | Analyze a speaker's writing statistics locally |
+| `POST` | `/profiles/{profile_id}/style/evaluate` | Compare sample text against saved style settings and baseline |
 
-## Tests
+---
 
-From `backend`, with the virtual environment active:
+## Testing & Evaluation
+
+### Automated Test Suites (Offline, No API Key Required)
 
 ```sh
+# Backend tests (from backend/ with .venv active)
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
+
+# Frontend tests, typecheck, and production build (from frontend/)
+npm test
+npm run build
+npm run preview   # preview dist/ locally with backend on :8001
 ```
 
-Tests use temporary databases and fictional transcripts.
-Provider tests use mocked HTTP responses and fictional credentials; they make no
-OpenAI calls. No live provider key is required to run the suite.
-Automated retrieval tests use deterministic test embeddings and real ChromaDB;
-they do not download a model. To evaluate the actual local embedding model on
-seven fictional English, Urdu, and Roman Urdu queries, run this separately from `backend`:
+- All unit and integration tests use temporary databases, fictional transcripts, deterministic test embeddings, and mocked provider responses.
+- The [GitHub Actions Checks workflow](https://github.com/iabasraza/Echo/actions/workflows/checks.yml) runs Python 3.12 `pytest` + `pip check` and Node 24 `npm ci`, `npm test`, TypeScript checks, and `npm run build` on every push to `main` and pull request.
+
+### Opt-In Model & Retrieval Evaluations
+
+| Evaluation | Command (from `backend/`) | What It Measures |
+| --- | --- | --- |
+| **Hybrid Retrieval Smoke Eval** | `python -m scripts.evaluate_retrieval` | Tests real `all-MiniLM-L6-v2` + lexical hybrid ranking on 7 English/Urdu/Roman Urdu queries (hybrid: **7/7** vs vector-only: **4/7**). |
+| **Grounded Chat Eval** | `python -m scripts.evaluate_chat` *(or `--mlx-model /path/to/model`)* | Imports a 4-message fixture and runs 5 factual + abstention questions end-to-end through `/chat`. |
+| **Phase 14 Fidelity Suite** | See [backend/scripts/fidelity/README.md](backend/scripts/fidelity/README.md) | Compares 29 fictional cases across 4 language groups; outputs [report.md](output/evaluation/report.md) and [review.html](output/evaluation/review.html). |
+
+---
+
+## Security, Privacy & Operations
+
+- **External Processing Boundary:** When chat is configured, Echo sends the question, bounded recent turns, retrieved excerpts, speaker labels/timestamps, applicable reviewed summary hints, active live memories, mood cues, and (if opted in) up to 900 chars of reply examples to OpenAI with `store: false` *(not a zero-data-retention guarantee)*. Source archives and ChromaDB indexes stay local.
+- **Bearer-Token Access Control (`ECHO_API_TOKEN`):** Leave unset for loopback-only development. Before exposing Echo beyond `127.0.0.1`, set a strong random token in `backend/.env` or the process environment. Every route except `GET /health` (including `/docs` and `/openapi.json`) then requires `Authorization: Bearer <token>` (constant-time verified, never logged). The frontend prompts for the token and holds it in tab memory until reload. Use HTTPS for any remote access.
+- **Privacy-Safe Request Logs:** Every response includes `X-Request-ID`. Backend JSON logs record only method, route template, status, duration, and outcome—never bodies, queries, raw URLs, headers, client IPs, or profile/session IDs. Default Uvicorn access logs are disabled at startup.
+- **Consistent Backups & Profile Deletion** (from `backend/`):
 
 ```sh
-python -m scripts.evaluate_retrieval
+# Owner-only (0600) live SQLite backup
+python scripts/manage_data.py backup --dest data/profiles/echo-backup.db
+
+# Permanently remove a profile, its records, and vector snapshots
+python scripts/manage_data.py delete-profile --profile-id <id>
 ```
 
-The evaluation checks whether each expected source ranks first. It may download
-the model on first use. This is a small smoke evaluation, not a representative
-benchmark for your conversations or languages.
+See [Phase 15 Local Operations](backend/README.md#phase-15-local-operations) for concurrency limits, rate limits, restore procedures, and rollback steps.
 
-On the seven-query fixture, the local MiniLM model alone ranked 4/7 expected sources
-first. Hybrid ranking reached 7/7. Search and chat combine vector candidates with
-profile-specific, rarity-weighted keyword matches. A small vocabulary links common
-Urdu and Roman Urdu spellings to English terms. Scores use the higher of cosine
-similarity and a blend of 85% keyword coverage with 15% cosine similarity.
-Rebuild each existing profile’s index once to enable the new search format.
+---
 
-### Evaluate transcript-grounded replies
-
-From `backend/`, run `python -m scripts.evaluate_chat` to use the configured OpenAI model.
-For local inference, install the MLX LM CLI and pass `--mlx-model /path/to/model`.
-The runner uses a temporary database, imports a fictional four-message transcript, and
-sends five questions through the chat endpoint. It uses a zero retrieval threshold so
-the model sees the evidence even for unanswerable questions. Each result includes
-the delivered answer, citations, and a pass/fail verdict. A failed case yields a
-nonzero exit status.
-
-The answer key checks the requested city, speaker, and quoted evidence for two
-bookings. Three questions require abstention because a completed trip, a house
-purchase, and a ticket price are unsupported. These checks apply to the evaluation
-fixture. Production chat also reviews the draft against its cited evidence before returning it.
-
-## Repository structure
+## Project Structure
 
 ```text
 Echo/
-├── .github/workflows/checks.yml # Backend/frontend CI checks
+├── .github/workflows/checks.yml   # Python 3.12 + Node 24 CI pipeline
+├── banner and logo/               # Project banner and brand assets
 ├── backend/
 │   ├── app/
-│   │   ├── main.py              # Application startup and health endpoint
-│   │   ├── api.py               # Profiles, imports, browsing, and export
-│   │   ├── artifact_api.py      # Artifact generation, inspection, and review
-│   │   ├── artifacts.py         # Extractive summaries and reference rules
-│   │   ├── chat.py              # Conversation orchestration and chat API
-│   │   ├── context.py           # Bounded history and factual retrieval
-│   │   ├── generation.py        # Planning, generation and reminders
-│   │   ├── claims.py            # Claim review and quote validation
-│   │   ├── grounding.py         # Check factual values, numbers and denials against quoted sources
-│   │   ├── reply_examples.py    # Separate local search for conversational tone
-│   │   ├── llm.py               # Provider interface, OpenAI adapter, settings
-│   │   ├── mood.py              # Conversation pace, humor and time-based recovery
-│   │   ├── sessions.py          # Persistent turns, live memory, topic/revision handling
-│   │   ├── preparation.py       # Background preparation, progress and retry
-│   │   ├── persona.py           # Paired replies and response habits
-│   │   ├── persona_patterns.py  # Local observations and candidate cues
-│   │   ├── persona_api.py       # Profile-scoped preview and review
-│   │   ├── voice.py             # Shared generation preferences
-│   │   ├── style.py             # Writing statistics, settings, and local comparison
-│   │   ├── prompts/             # Grounding instructions
-│   │   ├── database.py          # SQLAlchemy schema and SQLite connections
-│   │   ├── migrations.py        # Backed-up SQLite upgrade for unknown dates
-│   │   ├── observability.py     # Private request metadata and error references
-│   │   ├── retrieval.py         # Chunking, embeddings, and vector snapshots
-│   │   └── parser/              # WhatsApp parser and command-line entry point
-│   ├── tests/                   # Parser and storage/API tests, fictional fixture
-│   ├── scripts/                 # Opt-in real-model retrieval and conversation evaluations
-│   ├── data/profiles/            # Local database and private data; ignored by Git
+│   │   ├── main.py                # FastAPI entrypoint, middleware, and /health
+│   │   ├── api.py                 # Profiles, imports, browsing, export, and memory index/search
+│   │   ├── chat.py                # Chat endpoint and conversation orchestration
+│   │   ├── generation.py          # Turn planning, reply generation, and localized reminders
+│   │   ├── casual.py              # Casual chat classification and scene handling
+│   │   ├── context.py             # Bounded history, summary hints, and factual context assembly
+│   │   ├── claims.py              # Claim review and exact-quote citation validation
+│   │   ├── grounding.py           # City, price, and denial verification against quoted sources
+│   │   ├── retrieval.py           # Chunking, MiniLM embeddings, and ChromaDB snapshots
+│   │   ├── lexical.py             # Rarity-weighted keyword matching and Urdu/Roman Urdu aliases
+│   │   ├── memory_search.py       # Search indexing and ranking for active live memories
+│   │   ├── reply_examples.py      # Separate pair-scoped search for conversational tone examples
+│   │   ├── sessions.py            # Persistent sessions, turns, topics, and live memory CRUD
+│   │   ├── mood.py                # Per-chat pace/humor state and 30-minute recovery
+│   │   ├── persona.py             # Speaker-pair reply extraction and habit analysis
+│   │   ├── persona_patterns.py    # Local pattern observations and cue candidates
+│   │   ├── persona_api.py         # Profile-scoped persona preview and review routes
+│   │   ├── style.py               # Writing statistics, reviewed settings, and local evaluator
+│   │   ├── voice.py               # Shared persona/style prompt preference resolver
+│   │   ├── artifacts.py           # Extractive summaries, references, and timeline extraction
+│   │   ├── artifact_api.py        # Artifact generation, timeline, inspection, and review routes
+│   │   ├── preparation.py         # Background history preparation, progress, cancel, and retry
+│   │   ├── llm.py                 # Provider interface, OpenAI Responses adapter, and config
+│   │   ├── database.py            # SQLAlchemy models and SQLite session management
+│   │   ├── migrations.py          # Backed-up transactional SQLite schema upgrades
+│   │   ├── security.py            # Bearer-token auth and per-process rate limiting
+│   │   ├── observability.py       # Private X-Request-ID JSON logging and redaction
+│   │   ├── maintenance.py         # Live SQLite backup and profile cleanup helpers
+│   │   ├── parser/                # WhatsApp + undated speaker-labelled parsers & CLI
+│   │   └── prompts/               # Turn planning, casual, grounded, and verification prompts
+│   ├── scripts/
+│   │   ├── fidelity/              # Phase 14 multi-language fidelity evaluation & review UI
+│   │   ├── evaluate_retrieval.py  # Opt-in local embedding smoke evaluation
+│   │   ├── evaluate_chat.py       # Opt-in end-to-end grounded chat evaluation
+│   │   └── manage_data.py         # CLI for consistent backups and profile deletion
+│   ├── tests/                     # Pytest suite with fictional fixtures and mocked providers
+│   ├── data/profiles/             # Local SQLite DB and private data (Git-ignored)
 │   ├── requirements.txt
 │   ├── requirements-dev.txt
-│   └── README.md                # Detailed walkthrough and parser behavior
+│   └── README.md                  # Detailed backend walkthrough and operations guide
 ├── frontend/
-│   ├── src/App.tsx              # Profile selection and creation
-│   ├── src/Workspace.tsx        # Sessions, chat, and source quotes
-│   ├── src/ChatSetup.tsx        # Guided transcript, speakers and persona review
-│   ├── src/ImportPanel.tsx      # File selection and existing imports
-│   ├── src/Preparation.tsx      # Progress, recovery and model setup
-│   ├── src/Tools.tsx            # Transcript browsing and live memory
-│   ├── src/PersonaPanel.tsx     # Participant selection, preview and review
-│   ├── src/PersonaPatterns.tsx  # Pattern evidence and cue approvals
-│   ├── src/StylePanel.tsx       # Analysis, reviewed settings, local diagnostics
-│   ├── src/ArtifactPanel.tsx    # Source inspection, generation, record review
-│   ├── src/reviewTypes.ts       # Typed style/artifact API contracts
-│   ├── src/api.ts               # Typed requests, errors, and pagination
-│   ├── src/styles.css           # Responsive workspace styling
-│   ├── src/*.test.*             # UI and API-client regression tests
-│   ├── vite.config.ts          # Local API proxy and test setup
-│   └── README.md               # Frontend setup and learning guide
-├── DEVELOPMENT_PLAN.md          # Active roadmap, Phases 8-15
-├── echo_project_handoff.md      # Original engineering milestones
+│   ├── src/
+│   │   ├── App.tsx                # Profile selection, creation, and auth token prompt
+│   │   ├── Workspace.tsx          # Chat workspace, sessions, mood, and source inspection
+│   │   ├── ChatSetup.tsx          # Guided import, speaker confirmation, and persona review
+│   │   ├── ImportPanel.tsx        # .txt file picker and existing import selector
+│   │   ├── Preparation.tsx        # Background indexing progress, recovery, and model setup
+│   │   ├── PersonaPanel.tsx       # Speaker selection, habit preview, and persona controls
+│   │   ├── PersonaPatterns.tsx    # Observed pattern examples and cue approvals
+│   │   ├── StylePanel.tsx         # Style analysis, reviewed settings, and local diagnostics
+│   │   ├── ArtifactPanel.tsx      # Artifact generation, evidence inspection, and review
+│   │   ├── TimelinePanel.tsx      # Chronological event timeline viewer
+│   │   ├── Tools.tsx              # Tools drawer (Transcript, Memory, Timeline, Persona, Style, Review)
+│   │   ├── temporaryChat.ts       # Tab-scoped temporary chat state manager
+│   │   ├── api.ts                 # Typed API client, error references, and pagination
+│   │   ├── reviewTypes.ts         # TypeScript contracts for style and artifact APIs
+│   │   ├── styles.css             # Responsive workspace styling
+│   │   └── *.test.tsx             # Vitest + React Testing Library regression suites
+│   ├── vite.config.ts             # Local API proxy and Vitest configuration
+│   └── README.md                  # Frontend setup and component guide
+├── output/evaluation/             # Phase 14 evaluation reports, ratings, and review HTML
+├── DEVELOPMENT_PLAN.md            # Active roadmap (Phases 8–15)
+├── echo_project_handoff.md        # Original engineering milestones and architecture notes
 └── README.md
 ```
 
-## Current limits and next steps
+---
 
-- Phases 8 through 13 are complete. Phase 14 compares 29 fictional chat requests
-  per version with a local model. The [evaluation protocol](backend/scripts/fidelity/README.md)
-  explains the automated checks and outstanding human review. Hosted-model evaluation remains planned.
-- Reply matching uses adjacent messages, which can misidentify the intended
-  recipient in a group. Search may miss paraphrases. See the
-  [matching and privacy details](backend/README.md#reply-example-search).
-- Semantic results rank similarity; scores are not evidence that an answer is
-  true. `min_score` can suppress weak matches but cannot reliably detect every
-  question without an answer. Validate retrieval on your own examples before RAG.
-- The local embedding model is primarily suitable for English. The small multilingual
-  comparison exposed unreliable replies. More independent examples and human review are needed.
-- Browser setup prepares history in the background. Use **Cancel preparation** to stop after the current batch and **Resume preparation** to restart from the saved import. The direct index API is
-  synchronous. A server restart can require rebuilding from the saved import.
-  Historical search returns 409 for a missing or stale index. SQLite remains
-  the source of truth.
-- The web interface reads `.txt` exports and submits transcript text as JSON,
-  up to 2,000,000 characters (client file cap: 8 MB). Multipart upload and PDF
-  parsing are not implemented.
-- The parsers support common WhatsApp layouts and explicit undated labels. Validate a small redacted real
-  sample before importing a full history; locale-specific formats and pasted
-  header-shaped text may need additional handling.
-- Duplicate detection covers whole transcripts, ignoring BOM and newline-style
-  differences. Partially overlapping exports are not deduplicated.
-- Keep the app on `127.0.0.1` for local development. Optional bearer authentication
-  is available. Remote deployment is pending.
-- Keep private transcripts, generated exports, databases, credentials, and virtual
-  environments out of Git. Store private data under `backend/data/profiles/`,
-  which is ignored by Git.
+## Current Limits & Further Reading
 
-See the [backend walkthrough](backend/README.md) for step-by-step examples and
-the [project handoff](echo_project_handoff.md) for the original architecture.
+- **Evaluation & Release Gate:** Phase 14 automated checks pass locally, while human style/safety review and hosted-model evaluation remain pending before any remote release.
+- **Embeddings & Languages:** Local `all-MiniLM-L6-v2` embeddings are primarily English-oriented; hybrid lexical matching improves Urdu/Roman Urdu recall, but multilingual quality still requires broader validation.
+- **Group Chats & Deduplication:** Adjacent-message reply matching can misidentify recipients in group chats. Duplicate detection covers whole normalized files (not partially overlapping exports).
+- **Import Limits & Hosting:** Browser `.txt` imports submit JSON up to 2,000,000 characters (8 MB client cap); multipart upload and PDF parsing are not implemented. Keep Echo bound to `127.0.0.1` for local use until remote deployment hardening is approved.
+
+**Documentation:**
+- [Development Plan (Phases 8–15)](DEVELOPMENT_PLAN.md)
+- [Backend Walkthrough & Local Operations](backend/README.md)
+- [Frontend Setup & Component Guide](frontend/README.md)
+- [Phase 14 Fidelity Protocol](backend/scripts/fidelity/README.md)
+- [Original Engineering Handoff](echo_project_handoff.md)

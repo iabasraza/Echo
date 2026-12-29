@@ -65,3 +65,4 @@ backend/data/profiles/
 
 #images
 *.png
+!banner and logo/echo. Signal Waves.png

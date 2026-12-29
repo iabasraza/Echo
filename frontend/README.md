@@ -174,7 +174,16 @@ personal approvals untouched. Choose a nickname or tone cue individually, or
 leave **Do not use** selected. Changing either speaker clears the draft.
 
 Reviewing the preview makes no model request and does not enable the persona.
-Save with the checkbox selected to apply it to future replies in this profile.
+Check **Enable persona for future replies** and save to apply the reviewed habits.
+**Share matching reply examples with the model** is a separate opt-in. It allows
+up to three short message pairs from this transcript to be sent for tone.
+Both sides may contain private details. Changing roles or transcripts clears
+the draft choice. Uncheck sharing and save to stop sending examples.
+
+Open **View tone examples** on an assistant turn to load the excerpts and their
+original dates. **Inspect sources** shows factual evidence separately. Previous
+examples remain inspectable after you change the persona.
+
 Approved nicknames may reach the model. Removing approval and saving stops
 including the nickname in future persona settings. Earlier turns stay intact.
 The separate **Style** panel still controls language and other presentation

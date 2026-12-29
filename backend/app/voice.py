@@ -1,4 +1,4 @@
-"""Shared generation preferences. Keep the role mapping and examples out of model inputs."""
+"""Shared generation preferences. Keep speaker labels and example consent separate from style settings."""
 
 from dataclasses import dataclass
 

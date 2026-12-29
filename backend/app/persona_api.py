@@ -4,12 +4,12 @@ from contextlib import closing
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import select, update
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.api import SessionDependency, require_conversation, require_profile
-from app.database import Message, ProfilePersona
+from app.database import ExampleSharing, Message, ProfilePersona
 from app.persona import Preview, ResponseHabits, analyze_pairs, exchanges
 
 
@@ -34,6 +34,7 @@ class Persona(Pair):
     revision: int = Field(ge=0)
     enabled: bool
     habits: ResponseHabits
+    share_reply_examples: StrictBool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 @router.get("/speakers")
@@ -48,7 +49,13 @@ def speakers(profile_id: str, conversation_id: str, session: SessionDependency) 
 @router.get("", response_model=Persona | None)
 def get_persona(profile_id: str, session: SessionDependency):
     require_profile(session, profile_id)
-    return session.get(ProfilePersona, profile_id)
+    row = session.get(ProfilePersona, profile_id)
+    if not row:
+        return None
+    grant = session.get(ExampleSharing, profile_id)
+    persona = Persona.model_validate(row)
+    persona.share_reply_examples = bool(row.enabled and grant and grant.revision == row.revision)
+    return persona
 
 
 @router.post("/preview")
@@ -73,17 +80,23 @@ def save_persona(profile_id: str, body: Persona, session: SessionDependency) -> 
         with closing(exchanges(session, body.conversation_id, body.user_speaker, body.target_speaker)) as pairs:
             if next(pairs, None) is None:
                 raise HTTPException(422, "No adjacent text replies found for these speakers.")
-    saved = body.model_copy(update={"revision": body.revision + 1})
+    saved = body.model_copy(update={"revision": body.revision + 1,
+                                    "share_reply_examples": body.enabled and body.share_reply_examples})
+    values = saved.model_dump(exclude={"share_reply_examples"})
     conflict = HTTPException(409, "Persona changed. Reload and review the current settings.")
     try:
         if body.revision == 0:
-            session.add(ProfilePersona(profile_id=profile_id, **saved.model_dump()))
+            session.add(ProfilePersona(profile_id=profile_id, **values))
         else:
             changed = session.execute(update(ProfilePersona).where(
                 ProfilePersona.profile_id == profile_id, ProfilePersona.revision == body.revision,
-            ).values(**saved.model_dump()))
+            ).values(**values))
             if not changed.rowcount:
                 raise conflict
+        session.flush()
+        session.execute(delete(ExampleSharing).where(ExampleSharing.profile_id == profile_id))
+        if saved.share_reply_examples:
+            session.add(ExampleSharing(profile_id=profile_id, revision=saved.revision))
         session.commit()
     except IntegrityError as error:
         session.rollback()

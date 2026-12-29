@@ -1042,8 +1042,8 @@ unmatched choices with 422. Changing either role clears the browser draft.
 
 Both generation paths use the same reviewed voice. The provider receives
 only applicable, enabled preferences under `response_habits`, including the
-actual nickname only if explicitly approved. No sample dialogue, counts or
-role mapping are added by the persona. Style takes priority on overlapping
+actual nickname only if explicitly approved. Sample dialogue requires a
+separate choice. Counts and role labels stay out of the voice settings. Style takes priority on overlapping
 preferences. Support turns omit greeting and topic-opening hints. A distinct
 trailing question in a social answer is removed before review when follow-ups
 are disabled. The model may still ignore hints or ask a standalone question.
@@ -1051,5 +1051,43 @@ are disabled. The model may still ignore hints or ask a standalone question.
 Historical retrieval independently includes source messages and their labels.
 The persona cannot supply evidence or change search scope. Stored assistant
 turns retain the applied revision and habits, even after later changes.
-Profile deletion removes both tables' associated records. Temporary chats and
-separate behavioral search are planned.
+Profile deletion also removes the persona, its grants and turn references.
+
+## Reply example search
+
+API 0.13 adds a separate local search for writing samples. To opt in, include
+`"share_reply_examples": true` alongside `"enabled": true` on the persona PUT.
+This field requires a JSON boolean. False or omission on PUT revokes sharing,
+as does disabling the persona. GET omits the field when sharing is off.
+A grant belongs to one saved revision. The browser clears the choice on a role
+or transcript change. Existing personas start with sharing off.
+
+For conversation and the conversational portion of mixed messages, Echo scans
+usable adjacent exchanges in the selected import, from the user role to the
+target role. It compares the incoming message with the original prompts.
+A continuation can also use the previous user request. Matching uses normalized
+words, a small set of English, Urdu and Roman Urdu equivalents, and optional
+local embedding similarity for the 30 strongest candidates. Word matches work
+without downloading a model or building a historical index. The shortlist
+can miss paraphrases. High similarity does not establish that events match.
+
+The conversational draft receives up to three distinct `reply_examples`.
+Each includes at most 120 characters of the prompt and 180 of the reply.
+Recognized unapproved nickname and familiarity cues in replies are filtered.
+This is **not redaction**. Either excerpt can include names or other private
+information. The examples go only to conversational generation. Planning,
+factual generation, verification and the citation allowlist exclude them.
+For a mixed message, factual search runs first and its message IDs are
+excluded from example selection. Factual search remains profile-wide and
+may independently retrieve any imported message as evidence. Stale indexes
+return 409 and unavailable historical search returns 503.
+
+Both `POST /chat` and the turns listing return `reply_example_sources` with
+the import ID, both message IDs, original timestamps (null for undated
+imports), a match score and the `reply_example` source label. The session
+stores only references in `turn_examples`. To inspect the original excerpts
+used, open `GET /profiles/{profile_id}/sessions/{session_id}/turns/{turn_id}/reply-examples`.
+Earlier references survive persona changes. Only the current revision can
+use the `example_sharing` grant for future requests. Startup creates both
+tables automatically. Run `python -m pytest -q tests/test_reply_examples.py`
+to exercise consent, provenance, speaker isolation and failure handling.

@@ -206,3 +206,37 @@ test("personal cues need independent approval and can be cleared", async () => {
   expect(screen.queryByLabelText("Approve nickname")).toBeNull();
   expect(screen.queryByLabelText("Comfort")).toBeNull();
 });
+
+test("example sharing requires separate approval for the selected pair", async () => {
+  const { user, writes } = setup();
+  const me = await screen.findByLabelText("I am");
+  await within(me).findByRole("option", { name: "Ali" });
+  await user.selectOptions(me, "Ali");
+  const target = screen.getByLabelText("Model replies from");
+  await user.selectOptions(target, "Sara");
+  await user.click(screen.getByRole("button", { name: "Preview habits" }));
+  const grant = await screen.findByLabelText(/Share matching reply examples/);
+  const enable = screen.getByLabelText("Enable persona for future replies");
+  expect(grant).toBeDisabled();
+  await user.click(enable);
+  await user.click(screen.getByText("Use suggested habits"));
+  expect(grant).not.toBeChecked();
+  await user.click(grant);
+  expect(writes).toHaveLength(0);
+  const save = screen.getByRole("button", { name: "Save reviewed persona" });
+  await user.click(save);
+  expect(writes[0]).toMatchObject({ ...source, share_reply_examples: true });
+  await user.click(enable);
+  expect(grant).not.toBeChecked();
+  await user.click(enable);
+  await user.click(save);
+  expect(writes[1]).not.toHaveProperty("share_reply_examples");
+  await user.click(grant);
+  await user.selectOptions(target, "Amna");
+  expect(screen.queryByLabelText(/Share matching reply examples/)).toBeNull();
+  await user.selectOptions(target, "Sara");
+  await user.click(screen.getByRole("button", { name: "Preview habits" }));
+  expect(
+    await screen.findByLabelText(/Share matching reply examples/),
+  ).not.toBeChecked();
+});

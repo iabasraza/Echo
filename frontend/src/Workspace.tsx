@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, allPages, allSessions, ApiError, errorText } from "./api";
-import type { Profile, Session, Turn, Citation } from "./api";
+import type {
+  Profile,
+  Session,
+  Turn,
+  Citation,
+  ReplyExampleSource,
+} from "./api";
 import Tools from "./Tools";
 import PersonaPanel from "./PersonaPanel";
 import StylePanel from "./StylePanel";
@@ -257,6 +263,11 @@ export default function Workspace({
                       source(s) ↗
                     </button>
                   )}
+                  {!!turn.reply_example_sources?.length && (
+                    <ReplyExamples
+                      url={`${base}/sessions/${sessionId}/turns/${turn.id}/reply-examples`}
+                    />
+                  )}
                 </article>
               ))
             )}
@@ -409,4 +420,53 @@ function TurnContent({ turn }: { turn: Turn }) {
     );
   }
   return <div className="turn-content">{turn.content}</div>;
+}
+
+type ExamplePreview = ReplyExampleSource & { prompt: string; reply: string };
+
+function ReplyExamples({ url }: { url: string }) {
+  const [items, setItems] = useState<ExamplePreview[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  return (
+    <details
+      className="reply-examples"
+      onToggle={async (event) => {
+        if (!event.currentTarget.open || items.length || loading) return;
+        setLoading(true);
+        setError("");
+        try {
+          setItems(await api<ExamplePreview[]>(url));
+        } catch (e) {
+          setError(errorText(e));
+        } finally {
+          setLoading(false);
+        }
+      }}
+    >
+      <summary className="source-link">View tone examples</summary>
+      <p>
+        These excerpts guided the writing style. They provide no evidence for
+        factual claims.
+      </p>
+      {loading && <p role="status">Loading examples…</p>}
+      {error && <p role="alert">{error}</p>}
+      {items.map((item) => (
+        <div className="evidence" key={item.reply_id}>
+          <strong>
+            Message · {item.prompt_timestamp?.slice(0, 10) ?? "Undated"}
+          </strong>
+          <blockquote dir="auto">{item.prompt}</blockquote>
+          <strong>
+            Reply · {item.reply_timestamp?.slice(0, 10) ?? "Undated"}
+          </strong>
+          <blockquote dir="auto">{item.reply}</blockquote>
+          <p className="source-id">
+            Import {item.conversation_id} · Message {item.prompt_id} · Reply{" "}
+            {item.reply_id}
+          </p>
+        </div>
+      ))}
+    </details>
+  );
 }

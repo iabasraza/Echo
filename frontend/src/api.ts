@@ -14,11 +14,19 @@ export interface Citation {
   memory_id?: string;
   quote: string;
 }
+export interface ReplyExampleSource {
+  conversation_id: string;
+  prompt_id: string;
+  reply_id: string;
+  prompt_timestamp: string | null;
+  reply_timestamp: string | null;
+}
 export interface Turn {
   id: string;
   role: string;
   content: string;
   conversational_length?: number;
+  reply_example_sources?: ReplyExampleSource[];
   citations: Citation[];
   live_citations: Citation[];
   follow_up_question: string | null;

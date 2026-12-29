@@ -221,3 +221,17 @@ class TurnContext(Base):
     kind: Mapped[str]
     intent: Mapped[str]
     conversational_length: Mapped[int]
+
+
+class ExampleSharing(Base):
+    """Only an explicit grant for the active persona revision enables sharing."""
+    __tablename__ = "example_sharing"
+    profile_id: Mapped[str] = mapped_column(ForeignKey("profile_personas.profile_id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[int]
+
+
+class TurnExamples(Base):
+    """Provenance only. The imported text stays in the original messages."""
+    __tablename__ = "turn_examples"
+    turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id", ondelete="CASCADE"), primary_key=True)
+    sources: Mapped[list] = mapped_column(JSON)

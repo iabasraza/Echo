@@ -31,7 +31,19 @@ const fetchMock = vi.fn(
       data = [{ id: "profile1", name: "Learning profile" }];
     else if (path.includes("/sessions?")) data = [session()];
     else if (path.endsWith("/sessions/session1")) data = session();
-    else if (path.includes("/turns?"))
+    else if (path.endsWith("/turns/a3/reply-examples")) {
+      data = [
+        {
+          prompt: "Feeling nervous",
+          reply: "Take it easy.",
+          conversation_id: "source1",
+          prompt_id: "p1",
+          reply_id: "r1",
+          prompt_timestamp: null,
+          reply_timestamp: "2025-02-09T00:00:00",
+        },
+      ];
+    } else if (path.includes("/turns?"))
       data = { items: turns, total: turns.length };
     else if (path === "/chat") {
       if (failChat) {
@@ -303,4 +315,31 @@ test("separates an invented scene from the source-backed part of a mixed turn", 
   expect(screen.getByText("At the library.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Inspect 1 source/ }));
   expect(screen.getByText(/We first met at the library/)).toBeVisible();
+});
+
+test("tone examples are loaded only on request and stay separate from citations", async () => {
+  turns = [
+    {
+      id: "a3",
+      role: "assistant",
+      content: "Breathe for a minute.",
+      status: "casual",
+      reply_example_sources: [{ prompt_id: "p1", reply_id: "r1" }],
+      citations: [],
+      live_citations: [],
+    },
+  ];
+  const user = await openChat();
+  const link = await screen.findByText("View tone examples");
+  expect(screen.queryByRole("button", { name: /Inspect/ })).toBeNull();
+  expect(
+    fetchMock.mock.calls.some(([path]) =>
+      String(path).includes("/reply-examples"),
+    ),
+  ).toBe(false);
+  await user.click(link);
+  expect(await screen.findByText("Take it easy.")).toBeVisible();
+  expect(screen.getByText("Message · Undated")).toBeVisible();
+  expect(screen.getByText("Reply · 2025-02-09")).toBeVisible();
+  expect(screen.getByText(/Import source1/)).toBeVisible();
 });

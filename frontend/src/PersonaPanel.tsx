@@ -28,7 +28,12 @@ type Pair = {
   user_speaker: string;
   target_speaker: string;
 };
-type Persona = Pair & { revision: number; enabled: boolean; habits: Habits };
+type Persona = Pair & {
+  revision: number;
+  enabled: boolean;
+  share_reply_examples?: boolean;
+  habits: Habits;
+};
 type Preview = Observations & {
   reply_count: number;
   median_words: number;
@@ -70,6 +75,7 @@ export default function PersonaPanel({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [draft, setDraft] = useState<Habits | null>(null);
   const [enabled, setEnabled] = useState(false);
+  const [shareExamples, setShareExamples] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,6 +110,7 @@ export default function PersonaPanel({
         });
         setDraft(current?.habits ?? null);
         setEnabled(current?.enabled ?? false);
+        setShareExamples(!!current?.share_reply_examples);
         setConflict(false);
       })
       .catch((e) => {
@@ -142,6 +149,7 @@ export default function PersonaPanel({
     setPreview(null);
     setDraft(null);
     setEnabled(false);
+    setShareExamples(false);
     setNotice("");
     setError("");
   }
@@ -166,8 +174,8 @@ export default function PersonaPanel({
       <h2>Conversation persona</h2>
       <p className="muted">
         Choose a pair to see how one person replies to the other. Preview runs
-        locally. Only the habits you enable guide Echo’s voice across this
-        profile.
+        locally. You can choose whether Echo also sends selected examples to the
+        model.
       </p>
       {error && (
         <div role="alert" className="notice error">
@@ -329,11 +337,15 @@ export default function PersonaPanel({
                   ...pair,
                   revision: saved?.revision ?? 0,
                   enabled,
+                  ...(enabled && shareExamples
+                    ? { share_reply_examples: true }
+                    : {}),
                   habits: draft,
                 },
                 "PUT",
               );
               setSaved(result);
+              setShareExamples(!!result.share_reply_examples);
               setNotice(
                 result.enabled
                   ? "Persona enabled for future replies."
@@ -375,10 +387,31 @@ export default function PersonaPanel({
               type="checkbox"
               checked={enabled}
               disabled={locked}
-              onChange={(e) => setEnabled(e.target.checked)}
+              onChange={(e) => {
+                setEnabled(e.target.checked);
+                if (!e.target.checked) setShareExamples(false);
+              }}
             />{" "}
             Enable persona for future replies
           </label>
+          <div className="example-sharing">
+            <label className="remember">
+              <input
+                type="checkbox"
+                disabled={locked || !enabled}
+                checked={shareExamples}
+                onChange={(e) => setShareExamples(e.target.checked)}
+              />
+              Share matching reply examples with the model
+            </label>
+            <p className="muted small">
+              For future conversations, Echo can send up to three short
+              exchanges between {pair.user_speaker} and {pair.target_speaker}{" "}
+              from this transcript to guide tone. Both messages may contain
+              private details. Historical questions still use the profile’s
+              factual search.
+            </p>
+          </div>
           <button className="primary" disabled={locked}>
             Save reviewed persona
           </button>

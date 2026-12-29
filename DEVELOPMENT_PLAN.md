@@ -23,11 +23,11 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 ## Context and mood
 
 ### Phase 10 - Retrieve facts and response examples separately
-**Planned.** Use the current topic and recent turns to decide what context would help. Keep the existing hybrid search for facts. Add a separate search over exchanges involving the selected pair.
+**Complete.** Echo uses the current message and recent conversation to find examples of how the selected person replied. Historical questions still use independent hybrid search.
 
-- For "I'm nervous", find how the speaker responded to similar messages. A previous reply can guide reassurance without implying the same event happened again.
-- Scope examples to the selected import and roles. Rank factual sources independently. Keep source IDs, dates and provenance. Limit context size, remove duplicates and make sending examples to a provider an explicit choice.
-- **Acceptance.** A reply example alone cannot satisfy a factual claim. Speaker swaps and unrelated profiles never leak examples. Missing examples still allow conversation. Unavailable historical search is reported honestly.
+- **Reply examples.** For "I'm nervous", find how the speaker responded to a similar message. Only adjacent exchanges from the selected import and roles qualify. Sharing is off by default.
+- **Privacy and provenance.** With permission, Echo sends up to three short, distinct exchanges to guide tone. Inspect the messages, dates and IDs separately from factual citations.
+- **Verified.** Examples cannot supply citations. Changing roles or profiles isolates the search. Missing examples allow chat to continue. Historical search errors stay visible.
 
 ### Phase 11 - Maintain a believable mood
 **Planned.** Keep a temporary emotional state for each conversation, separate from the personality baseline and the user's feelings.

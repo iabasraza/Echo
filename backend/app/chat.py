@@ -7,10 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.api import SearchHit, SessionDependency, require_profile
 from app.claims import check_conversation, check_recall
-from app.context import bounded_history, collect_evidence, retrieval_query, split_message
+from app.context import bounded_history, collect_evidence, previous_request, retrieval_query, split_message
 from app.generation import generate, plan_turn, reminder
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelRefused, TurnPlan
 from app.persona import AppliedPersona
+from app.reply_examples import ExampleSource, find_examples
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
 from app.sessions import MemoryOutput, SessionContext, load_context, persist_exchange
 from app.style import AppliedStyle
@@ -55,6 +56,7 @@ class ChatOutput(BaseModel):
     citations: list[Citation]
     context: list[SearchHit]
     summary_ids: list[str]
+    reply_example_sources: list[ExampleSource] = Field(default_factory=list)
     history_trimmed: bool
     model: str | None
     live_citations: list[LiveCitation]
@@ -120,6 +122,13 @@ class ChatService:
         social_message = question = body.message
         if plan.kind == "mixed":
             social_message, question = split_message(body.message, plan.recall_query)
+        # Rank evidence before selecting voice examples. If historical search
+        # fails, propagate its error before generating any part of a mixed reply.
+        sources = None
+        if plan.kind in {"recall", "mixed"}:
+            query = retrieval_query(question, state, plan.intent == "continue", history)
+            sources = collect_evidence(self.retrieval, body.profile_id, query, body.min_score, state)
+            output.update(sources.output(), retrieval_query=query)
         if plan.kind != "recall":
             recent = state.casual_history[-4:] if state else history[-4:]
             context = {
@@ -127,16 +136,20 @@ class ChatService:
                 "language": plan.language, "follow_up_allowed": allowed,
                 "recent_social_turns": [] if plan.intent in {"switch", "close", "listen"} else recent,
             }
+            if voice.persona:
+                previous = previous_request(recent) if plan.intent == "continue" else ""
+                examples = find_examples(self.retrieval, body.profile_id, voice.persona["revision"],
+                                         social_message, previous, set(sources.allowed) if sources else set())
+                if examples:
+                    context["reply_examples"] = [item.text() for item in examples]
+                    output["reply_example_sources"] = [item.source().model_dump(mode="json") for item in examples]
             draft = generate(self.provider, voice, plan, context, earlier, recall=False)
             check_conversation(self.provider, context, draft)
             parts.append(draft.answer)
             output.update(status="casual", model=self.provider.model, follow_up_question=draft.follow_up_question,
                           conversational_length=len(draft.answer))
 
-        if plan.kind in {"recall", "mixed"}:
-            query = retrieval_query(question, state, plan.intent == "continue")
-            sources = collect_evidence(self.retrieval, body.profile_id, query, body.min_score, state)
-            output.update(sources.output(), retrieval_query=query)
+        if sources is not None:
             recall = None
             if sources.excerpts or sources.memories:
                 context = {

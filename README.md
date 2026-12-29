@@ -35,6 +35,7 @@ remains pending.
 | Style profiles | Implemented; generation mocked | Speaker-scoped statistics, reviewed settings, prompt integration, turn snapshots, local diagnostics |
 | Conversation persona | Phase 8 complete | Review nine conversation habits with examples and separately approve personal forms of address |
 | Conversation engine | Phase 9 complete | Continue a simulated day, recall shared history and inspect the sources behind a mixed answer |
+| Reply examples | Phase 10 complete | Search the chosen pair’s replies for tone with separate approval and inspect examples independently of factual sources |
 | Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
@@ -186,6 +187,13 @@ under the same Git-ignored directory. Fresh databases need no migration backup.
 4. Check **Enable persona for future replies** and click **Save reviewed persona**.
    The choice applies to this profile. Changing speakers requires a new preview.
    Saved Style settings take precedence where the two overlap.
+5. Optionally check **Share matching reply examples with the model** and save.
+   This lets Echo send up to three short exchanges from this pair to guide
+   conversational replies. Both sides can contain private details. Leave this
+   off to use only the reviewed habits for tone. Clear it and save to revoke.
+6. On a reply that used examples, open **View tone examples** to see the
+   excerpts and their dates. **Inspect sources** shows evidence for factual
+   answers separately. A tone example never counts as a citation.
 
 The preview needs neither an index nor a model. Historical chat still searches
 the entire profile. Use separate profiles for archives that must stay separate.
@@ -365,7 +373,8 @@ Unreviewed/rejected artifacts and people/event/topic candidates are not forwarde
 **External processing:** configured chat sends the question, bounded recent turns,
 retrieved excerpts, speaker labels/timestamps, and applicable reviewed summary hints
 to OpenAI. Session chat also includes selected active live memories and topic/follow-up
-context. Requests use `store:false`; this is not a claim of zero data retention.
+context. With example sharing enabled, the conversational draft also receives
+up to 900 characters of original message text from the selected pair. Requests use `store:false`; this is not a claim of zero data retention.
 Source records and local vector indexes remain on your machine.
 
 Provider timeouts, connection failures, and 5xx errors receive at most one retry.
@@ -656,7 +665,11 @@ Echo/
 │   │   ├── api.py               # Profiles, imports, browsing, and export
 │   │   ├── artifact_api.py      # Artifact generation, inspection, and review
 │   │   ├── artifacts.py         # Extractive summaries and reference rules
-│   │   ├── chat.py              # Prompt context and citation validation
+│   │   ├── chat.py              # Conversation orchestration and chat API
+│   │   ├── context.py           # Bounded history and factual retrieval
+│   │   ├── generation.py        # Planning, generation and reminders
+│   │   ├── claims.py            # Claim review and quote validation
+│   │   ├── reply_examples.py    # Separate local search for conversational tone
 │   │   ├── llm.py               # Provider interface, OpenAI adapter, settings
 │   │   ├── sessions.py          # Persistent turns, live memory, topic/revision handling
 │   │   ├── persona.py           # Paired replies and response habits
@@ -697,9 +710,11 @@ Echo/
 
 ## Current limits and next steps
 
-- Phases 8 and 9 are complete. Phase 10 will retrieve examples of how the
-  selected speaker responds, separately from factual search. Mood state,
-  temporary chats and hosted-model evaluation remain planned.
+- Phases 8 through 10 are complete. Phase 11 will add a temporary mood for
+  each conversation. Temporary chats and hosted-model evaluation remain planned.
+- Reply matching uses adjacent messages, which can misidentify the intended
+  recipient in a group. Search may miss paraphrases. See the
+  [matching and privacy details](backend/README.md#reply-example-search).
 - Semantic results rank similarity; scores are not evidence that an answer is
   true. `min_score` can suppress weak matches but cannot reliably detect every
   question without an answer. Validate retrieval on your own examples before RAG.

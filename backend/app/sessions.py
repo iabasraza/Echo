@@ -11,9 +11,11 @@ from sqlalchemy import delete, func, select, update
 from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
 from app.database import (
-    ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, PrivacyBoundary, TurnContext, TurnPersona, TurnStyle, new_id,
+    ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, Message, PrivacyBoundary,
+    Conversation, TurnContext, TurnExamples, TurnPersona, TurnStyle, new_id,
 )
 from app.memory_search import index_memory
+from app.reply_examples import ExamplePreview, ExampleSource, PROMPT_CHARS, REPLY_CHARS
 
 
 router = APIRouter(prefix="/profiles/{profile_id}", tags=["Sessions and live memory"])
@@ -92,6 +94,7 @@ class TurnOutput(BaseModel):
     style: dict | None = None
     persona: dict | None = None
     conversational_length: int = 0
+    reply_example_sources: list[ExampleSource] = Field(default_factory=list)
 
 
 class TurnPage(BaseModel):
@@ -116,9 +119,34 @@ def list_turns(profile_id: str, session_id: str, session: SessionDependency,
                 for item in session.scalars(select(TurnPersona).where(TurnPersona.turn_id.in_(ids)))}
     lengths = dict(session.execute(select(TurnContext.turn_id, TurnContext.conversational_length).where(
         TurnContext.turn_id.in_(ids))).all())
+    examples = {item.turn_id: item.sources for item in session.scalars(
+        select(TurnExamples).where(TurnExamples.turn_id.in_(ids)))}
     rows = [{**TurnOutput.model_validate(item).model_dump(), "style": styles.get(item.id),
+             "reply_example_sources": examples.get(item.id, []),
              "persona": personas.get(item.id), "conversational_length": lengths.get(item.id, 0)} for item in items]
     return {"items": rows, "total": record.turn_count, "limit": limit, "offset": offset}
+
+
+@router.get("/sessions/{session_id}/turns/{turn_id}/reply-examples")
+def inspect_examples(profile_id: str, session_id: str, turn_id: str,
+                     session: SessionDependency) -> list[ExamplePreview]:
+    """Resolve only the original excerpts shared for this turn, even after a persona edit."""
+    require_session(session, profile_id, session_id)
+    row = session.scalar(select(TurnExamples).join(ChatTurn).where(
+        ChatTurn.id == turn_id, ChatTurn.session_id == session_id))
+    if not row:
+        raise HTTPException(404, "No reply examples found for this turn.")
+    ids = {item[key] for item in row.sources for key in ("prompt_id", "reply_id")}
+    texts = {(msg.conversation_id, msg.id): msg.text for msg in session.scalars(
+        select(Message).join(Conversation).where(Conversation.profile_id == profile_id, Message.id.in_(ids)))}
+    previews = []
+    for item in row.sources:
+        prompt = texts.get((item["conversation_id"], item["prompt_id"]))
+        reply = texts.get((item["conversation_id"], item["reply_id"]))
+        if prompt is None or reply is None:
+            raise HTTPException(404, "Original exchange unavailable.")
+        previews.append(ExamplePreview(**item, prompt=prompt[:PROMPT_CHARS], reply=reply[:REPLY_CHARS]))
+    return previews
 
 
 class MemoryPage(BaseModel):
@@ -270,6 +298,8 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
             session.flush()
             session.add(TurnContext(turn_id=assistant.id, kind=kind, intent=intent,
                                     conversational_length=result.get("conversational_length", 0)))
+        if result.get("reply_example_sources"):
+            session.add(TurnExamples(turn_id=assistant.id, sources=result["reply_example_sources"]))
         if result.get("persona"):
             session.add(TurnPersona(turn_id=assistant.id, **result["persona"]))
         if result.get("style"):

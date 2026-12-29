@@ -35,6 +35,12 @@ class LocalEmbeddings:
     def __init__(self, cache_path: Path):
         self.cache_path = cache_path
 
+    def cached(self) -> bool:
+        # Optional example ranking must never trigger a model download.
+        required = ("config.json", "model.onnx", "special_tokens_map.json", "tokenizer_config.json",
+                    "tokenizer.json", "vocab.txt")
+        return all((self.cache_path / "onnx" / name).is_file() for name in required)
+
     @cached_property
     def function(self):
         from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2

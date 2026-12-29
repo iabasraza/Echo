@@ -811,3 +811,22 @@ main {
 .persona-pattern summary {
   line-height: 1.5;
 }
+
+.example-sharing {
+  border-top: 1px solid #dce2d3;
+  padding-top: 12px;
+}
+.example-sharing .remember {
+  font-size: 0.78rem;
+}
+.example-sharing p {
+  margin-bottom: 0;
+}
+.reply-examples {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+.reply-examples summary {
+  cursor: pointer;
+}

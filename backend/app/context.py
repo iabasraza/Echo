@@ -34,10 +34,16 @@ def split_message(message: str, recall_query: str | None) -> tuple[str, str]:
     return message, message
 
 
-def retrieval_query(message: str, state: SessionContext | None, continuing: bool) -> str:
+def previous_request(turns: list[dict]) -> str:
+    """A user's words can narrow retrieval. Generated text cannot supply a query."""
+    return next((turn["content"][:220] for turn in reversed(turns) if turn["role"] == "user"), "")
+
+
+def retrieval_query(message: str, state: SessionContext | None, continuing: bool, history: list[dict]) -> str:
+    topic = state.record.topic_query if state else previous_request(history)
     available = 220 - len(message) - 3
-    if continuing and state and state.record.topic_query and available > 0:
-        return state.record.topic_query[:available] + " | " + message
+    if continuing and topic and available > 0:
+        return topic[:available] + " | " + message
     return message
 
 

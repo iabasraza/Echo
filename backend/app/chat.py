@@ -10,6 +10,7 @@ from app.claims import check_conversation, check_recall
 from app.context import bounded_history, collect_evidence, previous_request, retrieval_query, split_message
 from app.generation import generate, plan_turn, reminder
 from app.llm import Citation, LiveCitation, LLMError, LLMProvider, ModelRefused, TurnPlan
+from app.mood import Mood
 from app.persona import AppliedPersona
 from app.reply_examples import ExampleSource, find_examples
 from app.retrieval import IndexRequired, RetrievalService, RetrievalUnavailable
@@ -37,11 +38,14 @@ class ChatInput(BaseModel):
     session_revision: int | None = Field(default=None, ge=0)
     remember: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=220)]] = Field(default_factory=list, max_length=3)
     allow_follow_up: bool = True
+    mood: Mood | None = None
 
     @model_validator(mode="after")
     def validate_session_request(self):
         if (self.session_id is None) != (self.session_revision is None):
             raise ValueError("Supply both session_id and session_revision, or neither.")
+        if self.session_id and self.mood is not None:
+            raise ValueError("Session mood is managed by the session mood endpoint.")
         if self.session_id and self.recent_turns:
             raise ValueError("Session history is loaded from storage; do not supply recent_turns.")
         if self.remember and (not self.session_id or any(fact not in self.message for fact in self.remember)):
@@ -51,6 +55,7 @@ class ChatInput(BaseModel):
 
 class ChatOutput(BaseModel):
     answer: str
+    mood: Mood
     conversational_length: int = 0
     status: Literal["casual", "answered", "insufficient_evidence", "refused", "memory_saved"]
     citations: list[Citation]
@@ -85,7 +90,9 @@ class ChatService:
         state = load_context(database, body.profile_id, body.session_id, body.session_revision) if body.session_id else None
         raw = state.history if state else [turn.model_dump() for turn in body.recent_turns]
         history = bounded_history(raw)
+        mood = state.mood if state else (body.mood or Mood()).recovered()
         output = {
+            "mood": mood,
             "context": [], "summary_ids": [], "history_trimmed": len(history) != len(raw) or bool(state and state.trimmed),
             "model": None, "citations": [], "live_citations": [], "live_memory_context": [],
             "follow_up_question": None, "retrieval_query": body.message, "style": None,
@@ -98,7 +105,7 @@ class ChatService:
         else:
             try:
                 plan = plan_turn(self.provider, body.message, history, state.previous_kind if state else None)
-                result = self.compose(body, state, plan, history)
+                result = self.compose(body, state, plan, history, mood.respond(plan))
                 output.update(result)
                 if plan.kind in {"mixed", "recall"} and (plan.intent != "continue" or not state or not state.record.topic_query):
                     topic = output["retrieval_query"]
@@ -110,14 +117,14 @@ class ChatService:
                                     topic_query=topic, kind=plan.kind if plan else None, intent=plan.intent if plan else None)
         return output
 
-    def compose(self, body: ChatInput, state: SessionContext | None, plan: TurnPlan, history: list[dict]) -> dict:
+    def compose(self, body: ChatInput, state: SessionContext | None, plan: TurnPlan, history: list[dict], mood: Mood) -> dict:
         with self.retrieval.database.sessions() as session:
             voice = Voice.load(session, body.profile_id, intent=plan.intent if plan.kind != "recall" else None)
         questions = state.questions if state else []
         earlier = questions + [turn["content"] for turn in history if turn["role"] == "assistant"] + [body.message]
         may_follow = may_ask(body, state) and plan.intent != "close"
         allowed = may_follow and plan.kind != "mixed"
-        output = {"style": voice.style, "persona": voice.persona}
+        output = {"style": voice.style, "persona": voice.persona, "mood": mood}
         parts = []
         social_message = question = body.message
         if plan.kind == "mixed":
@@ -130,12 +137,16 @@ class ChatService:
             sources = collect_evidence(self.retrieval, body.profile_id, query, body.min_score, state)
             output.update(sources.output(), retrieval_query=query)
         if plan.kind != "recall":
+            if plan.intent in {"check_in", "quiet"} or (mood.enabled and mood.energy <= -2):
+                allowed = False
             recent = state.casual_history[-4:] if state else history[-4:]
             context = {
                 "message": social_message, "intent": plan.intent, "kind": plan.kind,
                 "language": plan.language, "follow_up_allowed": allowed,
                 "recent_social_turns": [] if plan.intent in {"switch", "close", "listen"} else recent,
             }
+            if mood.enabled and (mood.energy or mood.playfulness or plan.intent == "check_in"):
+                context["echo_mood"] = mood.guidance()
             if voice.persona:
                 previous = previous_request(recent) if plan.intent == "continue" else ""
                 examples = find_examples(self.retrieval, body.profile_id, voice.persona["revision"],

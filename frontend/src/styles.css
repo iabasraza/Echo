@@ -249,6 +249,41 @@ main {
   font-weight: 600;
   padding-left: 0;
 }
+.chat-mood {
+  padding: 9px 20px;
+  font-size: 0.78rem;
+  background: #f7f8f2;
+  border-bottom: 1px solid #e6e9df;
+}
+.chat-mood summary {
+  cursor: pointer;
+  color: #46634e;
+  font-weight: 600;
+}
+.chat-mood summary span {
+  margin-left: 6px;
+  background: #e4ecdc;
+  border-radius: 12px;
+  padding: 2px 9px;
+  font-size: 0.7rem;
+}
+.chat-mood p {
+  margin: 8px 0;
+  color: #506450;
+}
+.chat-mood > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chat-mood .remember,
+.chat-mood button {
+  font-size: 0.75rem;
+}
+.chat-mood button {
+  padding: 6px 10px;
+}
 .turn-list {
   flex: 1;
   overflow: auto;

@@ -23,7 +23,7 @@ class Voice:
             habits = row.habits.copy()
             if intent != "chat":
                 habits.pop("greeting", None)
-            if intent in {"listen", "close"}:
+            if intent in {"listen", "close", "check_in", "quiet"}:
                 habits.pop("topic_initiation", None)
             persona = AppliedPersona(revision=row.revision, habits=habits).model_dump()
         return cls(applied_style(session, profile_id), persona)

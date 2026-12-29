@@ -41,7 +41,7 @@ def create_app(
         finally:
             database.engine.dispose()
 
-    application = FastAPI(title="Echo API", version="0.13.0", lifespan=lifespan)
+    application = FastAPI(title="Echo API", version="0.14.0", lifespan=lifespan)
     application.add_middleware(ApiTokenMiddleware, api_token=resolved_token)
     application.add_middleware(RequestLoggingMiddleware)
     application.include_router(router)

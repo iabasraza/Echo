@@ -11,6 +11,19 @@ language: english, urdu for Urdu script, roman_urdu for Urdu in Latin letters.
 
 Decide language from the latest message itself. Use "english" for English words. Use "urdu" for Arabic script. Use "roman_urdu" ONLY for Urdu words in Latin script. Default intent to "chat" for standalone questions. "continue" requires a reference to an earlier turn that cannot be understood alone.
 
+Also identify these conversational intents by meaning in any language:
+- quiet: a request to slow down or keep things gentle and low-key.
+- banter: playful teasing, laughter, a joke request or an invitation to play.
+- celebrate: celebrating good news or sharing excitement.
+- check_in: asking about Echo's current mood or manner. Use kind present for this, including a question about why Echo seems quiet right now. A question about a real person's history still requires recall.
+Use listen when someone needs support. Use switch for an explicit change of subject. Keep mixed for combined social and historical requests.
+
+Keep kind and intent separate. Only conversation, present, recall and mixed are valid for kind.
+"You're unusually quiet, everything okay?" -> {"language":"english","kind":"present","intent":"check_in","recall_query":null}
+"Can we slow down a bit?" -> {"language":"english","kind":"conversation","intent":"quiet","recall_query":null}
+"Let's change the subject to music" -> {"language":"english","kind":"conversation","intent":"switch","recall_query":null}
+"Make me laugh!" -> {"language":"english","kind":"conversation","intent":"banter","recall_query":null}
+
 Examples showing how to separate simultaneous requests:
 "Any fun this morning? Also who booked our train?" -> {"language":"english","kind":"mixed","intent":"chat","recall_query":"who booked our train?"}
 "Tum aaj kya kar rahe ho aur hamne kal kya decide kiya tha?" -> {"language":"roman_urdu","kind":"mixed","intent":"chat","recall_query":"hamne kal kya decide kiya tha?"}

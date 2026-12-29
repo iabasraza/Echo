@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { api, allPages, allSessions, ApiError, errorText } from "./api";
 import type {
   Profile,
+  Mood,
   Session,
   Turn,
   Citation,
@@ -128,6 +129,33 @@ export default function Workspace({
       previous.map((row) => (row.id === latest.id ? latest : row)),
     );
   }
+  async function changeMood(action: "reset" | "enable" | "disable") {
+    if (!session || busy || loading) return;
+    setBusy(true);
+    setError("");
+    try {
+      const latest = await api<Session>(
+        `${base}/sessions/${session.id}/mood`,
+        { revision: session.revision, action },
+        "PATCH",
+      );
+      setSession(latest);
+      setSessions((rows) =>
+        rows.map((row) => (row.id === latest.id ? latest : row)),
+      );
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        try {
+          await reloadSession();
+        } catch {
+          // Show the original conflict without losing the draft.
+        }
+      }
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!session || !message.trim() || busy || loading) return;
@@ -212,6 +240,37 @@ export default function Workspace({
               + New chat
             </button>
           </div>
+          {session?.mood && (
+            <details key={session.id} className="chat-mood">
+              <summary>
+                Echo’s mood <MoodBadge mood={session.mood} />
+              </summary>
+              <p>
+                Echo adjusts its pace and humor in this chat. The effect fades
+                with time. Resetting keeps your messages and persona intact.
+              </p>
+              <div>
+                <label className="remember">
+                  <input
+                    type="checkbox"
+                    checked={session.mood.enabled}
+                    disabled={busy || loading}
+                    onChange={(event) =>
+                      changeMood(event.target.checked ? "enable" : "disable")
+                    }
+                  />
+                  Adapt mood in this chat
+                </label>
+                <button
+                  className="secondary"
+                  disabled={!session.mood.enabled || busy || loading}
+                  onClick={() => changeMood("reset")}
+                >
+                  Reset mood
+                </button>
+              </div>
+            </details>
+          )}
           <div
             className="turn-list"
             aria-live="polite"
@@ -469,4 +528,31 @@ function ReplyExamples({ url }: { url: string }) {
       ))}
     </details>
   );
+}
+
+function MoodBadge({ mood }: { mood: Mood }) {
+  // Mirror the server's recovery between turns without polling or writing state.
+  const [, refresh] = useState(0);
+  const step = 30 * 60 * 1000;
+  const age = mood.updated_at
+    ? Math.max(0, Date.now() - Date.parse(mood.updated_at))
+    : 0;
+  const steps = Math.floor(age / step);
+  const active =
+    Math.max(Math.abs(mood.energy), Math.abs(mood.playfulness)) > steps;
+  useEffect(() => {
+    if (!mood.enabled || !mood.updated_at || !active) return;
+    const timer = window.setTimeout(
+      () => refresh((n) => n + 1),
+      step - (age % step),
+    );
+    return () => window.clearTimeout(timer);
+  }, [active, age, mood.enabled, mood.updated_at]);
+  let label = "Steady";
+  if (!mood.enabled) label = "Off";
+  else if (mood.energy < -steps) label = "Quiet";
+  else if (mood.playfulness > steps) label = "Playful";
+  else if (mood.energy > steps) label = "Lively";
+  else if (mood.playfulness < -steps) label = "Gentle";
+  return <span aria-live="polite">{label}</span>;
 }

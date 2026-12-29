@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,9 +13,10 @@ from app.api import SessionDependency, require_profile
 from app.artifacts import tokens
 from app.database import (
     ChatSession, ChatTurn, Database, LiveMemory, MemoryTerm, Message, PrivacyBoundary,
-    Conversation, TurnContext, TurnExamples, TurnPersona, TurnStyle, new_id,
+    Conversation, SessionMood, TurnContext, TurnExamples, TurnPersona, TurnStyle, new_id,
 )
 from app.memory_search import index_memory
+from app.mood import Mood, read_mood, save_mood
 from app.reply_examples import ExamplePreview, ExampleSource, PROMPT_CHARS, REPLY_CHARS
 
 
@@ -35,6 +37,16 @@ class SessionOutput(BaseModel):
     turn_count: int
     topic: str | None
     created_at: datetime
+
+
+class SessionDetail(SessionOutput):
+    mood: Mood
+
+
+class MoodChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0, strict=True)
+    action: Literal["reset", "enable", "disable"]
 
 
 class MemoryOutput(BaseModel):
@@ -72,10 +84,30 @@ def list_sessions(profile_id: str, session: SessionDependency, limit: int = Quer
     ).limit(limit).offset(offset)).all()
 
 
-@router.get("/sessions/{session_id}", response_model=SessionOutput)
+@router.get("/sessions/{session_id}", response_model=SessionDetail)
 def inspect_session(profile_id: str, session_id: str, session: SessionDependency):
     require_profile(session, profile_id)
-    return require_session(session, profile_id, session_id)
+    record = require_session(session, profile_id, session_id)
+    return SessionDetail(**SessionOutput.model_validate(record).model_dump(), mood=read_mood(session, session_id))
+
+
+@router.patch("/sessions/{session_id}/mood", response_model=SessionDetail)
+def change_mood(profile_id: str, session_id: str, body: MoodChange, session: SessionDependency):
+    require_session(session, profile_id, session_id)
+    # Invalidate any answer already in flight. A settings change is not an
+    # exchange, so preserve the remaining follow-up cooldown.
+    changed = session.execute(update(ChatSession).where(
+        ChatSession.id == session_id, ChatSession.profile_id == profile_id, ChatSession.revision == body.revision,
+    ).values(revision=body.revision + 1, last_follow_up_revision=ChatSession.last_follow_up_revision + 1))
+    if not changed.rowcount:
+        raise HTTPException(409, "Session changed. Reload before changing the mood.")
+    current = read_mood(session, session_id)
+    enabled = current.enabled if body.action == "reset" else body.action == "enable"
+    save_mood(session, session_id, Mood(enabled=enabled))
+    session.flush()
+    result = inspect_session(profile_id, session_id, session)
+    session.commit()
+    return result
 
 
 class TurnOutput(BaseModel):
@@ -184,6 +216,10 @@ def review_memory(profile_id: str, memory_id: str, body: MemoryReview, session: 
     if memory.active and not body.active:
         session.merge(PrivacyBoundary(profile_id=profile_id, cutoff=datetime.now(timezone.utc).replace(tzinfo=None)))
         session.execute(update(ChatSession).where(ChatSession.profile_id == profile_id).values(topic=None, topic_query=None))
+        session.execute(delete(SessionMood).where(
+            SessionMood.session_id.in_(select(ChatSession.id).where(ChatSession.profile_id == profile_id)),
+            SessionMood.enabled.is_(True),
+        ))
         session.execute(delete(MemoryTerm).where(MemoryTerm.memory_id == memory.id))
     elif not memory.active and body.active:
         index_memory(session, memory)
@@ -201,6 +237,7 @@ class SessionContext:
     cutoff: datetime | None
     casual_history: list[dict]
     previous_kind: str | None
+    mood: Mood
 
 
 def load_context(database: Database, profile_id: str, session_id: str, revision: int) -> SessionContext:
@@ -248,7 +285,7 @@ def load_context(database: Database, profile_id: str, session_id: str, revision:
             if kind == "mixed":
                 reply = {"role": "assistant", "content": turn.content[:min(1000, meta.conversational_length)]}
             recent.extend([history[i - 1], reply])
-        return SessionContext(record, history, questions, trimmed, cutoff, recent, kind)
+        return SessionContext(record, history, questions, trimmed, cutoff, recent, kind, read_mood(session, session_id))
 
 
 def normalize_question(text: str) -> str:
@@ -304,6 +341,8 @@ def persist_exchange(database: Database, profile_id: str, state: SessionContext,
             session.add(TurnPersona(turn_id=assistant.id, **result["persona"]))
         if result.get("style"):
             session.add(TurnStyle(turn_id=assistant.id, **result["style"]))
+        if result["mood"] != state.mood:
+            save_mood(session, state.record.id, result["mood"])
         saved_ids = []
         for fact in dict.fromkeys(remember):
             memory = LiveMemory(id=new_id(), session_id=state.record.id, source_turn_id=user_turn.id, content=fact)

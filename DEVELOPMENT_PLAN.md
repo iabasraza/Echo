@@ -30,11 +30,11 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 - **Verified.** Examples cannot supply citations. Changing roles or profiles isolates the search. Missing examples allow chat to continue. Historical search errors stay visible.
 
 ### Phase 11 - Maintain a believable mood
-**Planned.** Keep a temporary emotional state for each conversation, separate from the personality baseline and the user's feelings.
+**Complete.** Each chat has its own temporary energy and playfulness. They shape Echo's delivery without changing the reviewed personality or assigning feelings to the user.
 
-- Track a small set of signals such as energy and playfulness. Update them gradually from the exchange, allow recovery toward baseline over time and let the user reset or disable moods.
-- Use mood to vary phrasing, initiative and response length. Avoid guilt, pressure to keep chatting and invented explanations about real people.
-- **Acceptance.** "Why so quiet?" follows the current mood across turns. A topic change can soften the mood. A fresh temporary conversation starts clean. Mood cannot alter quoted evidence or establish a memory.
+- **Continuity.** Echo can settle into a quieter tone, get playful or celebrate. A topic change softens the effect. Each signal moves one step toward neutral every 30 minutes.
+- **Controls.** Reset or disable mood in a chat without losing its messages. Fresh stateless chats start neutral. Echo should never blame or pressure someone to keep talking.
+- **Verified.** "Why so quiet?" reflects the current tone. Failed turns leave it unchanged. Mood cannot supply a memory, alter source quotes or carry into another session.
 
 ## Privacy and product flow
 

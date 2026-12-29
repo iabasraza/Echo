@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.casual import personal_claim
+from app.casual import PRESSURE, normalized_words, personal_claim
 from app.context import Evidence
 from app.llm import LLMError, LLMProvider, ModelAnswer, ModelRefused, SupportVerdict
 
@@ -27,9 +27,12 @@ def check_conversation(provider: LLMProvider, context: dict, answer: ModelAnswer
     if answer.citations or answer.live_citations or answer.insufficient_evidence:
         raise LLMError(502, "The model did not return a valid social reply.")
     review = {key: context[key] for key in ("message", "kind", "recent_social_turns")}
+    if context["intent"] == "check_in" and "echo_mood" in context:
+        review["expected_pace"] = context["echo_mood"]["pace"]
     review.update(answer=answer.answer, follow_up_question=answer.follow_up_question)
     if (not check(provider, CASUAL_VERIFY, review) or personal_claim(answer.answer, context["message"])
-            or personal_claim(answer.follow_up_question or "", context["message"])):
+            or personal_claim(answer.follow_up_question or "", context["message"])
+            or PRESSURE.search(normalized_words(answer.answer + " " + (answer.follow_up_question or "")))):
         raise LLMError(502, "The social reply contained an unverified claim. No answer was saved.")
 
 

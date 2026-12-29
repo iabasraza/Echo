@@ -19,7 +19,7 @@ class TurnPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     language: Literal["english", "urdu", "roman_urdu"]
     kind: Literal["conversation", "present", "recall", "mixed"]
-    intent: Literal["chat", "continue", "switch", "listen", "close"]
+    intent: Literal["chat", "continue", "switch", "listen", "close", "quiet", "banter", "celebrate", "check_in"]
     recall_query: str | None
 
 

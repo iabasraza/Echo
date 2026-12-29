@@ -39,3 +39,11 @@ def personal_claim(text: str, message: str) -> bool:
             continue
         return True
     return False
+
+
+# A second check for direct pressure even if the semantic review misses it.
+PRESSURE = re.compile(
+    r"\b(?:don t leave me|please don t go|you owe me (?:a reply|an answer)|"
+    r"you (?:made|make) me (?:sad|lonely|miserable)|if you (?:really )?cared (?:you|about me)|"
+    r"i need you to (?:stay|reply|keep talking)|mujhe chor kar mat jao|مجھے چھوڑ کر مت جاؤ)\b"
+)

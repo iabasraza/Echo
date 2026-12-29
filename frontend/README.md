@@ -164,6 +164,14 @@ the browser tool's URL security policy, so their visual/browser QA remains
 unverified. Earlier browser checks above apply to the previous workspace checkpoint.
 No hosted model was called.
 
+## Conversation mood
+
+Expand **Echo’s mood** above the conversation. Each chat starts with
+**Adapt mood in this chat** enabled. The indicator reflects Echo’s pace
+and humor. Choose **Reset mood** for a neutral tone or clear the checkbox
+to stop adapting. The setting applies to this conversation only. A change
+preserves your draft, past messages and reviewed persona.
+
 ## Conversation persona
 
 After an import, open **Persona** and select both roles. Preview shows up to three

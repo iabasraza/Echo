@@ -36,6 +36,7 @@ remains pending.
 | Conversation persona | Phase 8 complete | Review nine conversation habits with examples and separately approve personal forms of address |
 | Conversation engine | Phase 9 complete | Continue a simulated day, recall shared history and inspect the sources behind a mixed answer |
 | Reply examples | Phase 10 complete | Search the chosen pair’s replies for tone with separate approval and inspect examples independently of factual sources |
+| Conversation mood | Phase 11 complete | Adapt pace, humor and initiative per chat, with gradual recovery and reset controls |
 | Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
@@ -198,6 +199,18 @@ under the same Git-ignored directory. Fresh databases need no migration backup.
 The preview needs neither an index nor a model. Historical chat still searches
 the entire profile. Use separate profiles for archives that must stay separate.
 See [persona analysis](backend/README.md#conversation-persona) for details.
+
+### Adjust Echo’s mood
+
+Open **Echo’s mood** above the messages. The setting starts on for each chat.
+Asking Echo to slow down, joking or sharing good news can shift the pace.
+Try “Can we take things slowly?” followed by “Why so quiet?” A topic change
+softens the effect. Each step fades after 30 minutes. **Reset mood** brings
+Echo back to neutral. Clear **Adapt mood in this chat** to turn it off.
+
+These controls leave the persona and messages intact. The current state
+affects conversational tone only. The model can still miss a cue. See the
+[API details](backend/README.md#conversation-mood) for stateless requests.
 
 ### Review style and derived records
 
@@ -373,7 +386,8 @@ Unreviewed/rejected artifacts and people/event/topic candidates are not forwarde
 **External processing:** configured chat sends the question, bounded recent turns,
 retrieved excerpts, speaker labels/timestamps, and applicable reviewed summary hints
 to OpenAI. Session chat also includes selected active live memories and topic/follow-up
-context. With example sharing enabled, the conversational draft also receives
+context. Conversational generation can receive Echo’s simulated pace and humor.
+With example sharing enabled, the conversational draft also receives
 up to 900 characters of original message text from the selected pair. Requests use `store:false`; this is not a claim of zero data retention.
 Source records and local vector indexes remain on your machine.
 
@@ -597,7 +611,8 @@ the parser refuses to overwrite files.
 | GET / PATCH | `/profiles/{profile_id}/artifacts/{artifact_id}` | Inspect evidence or review/correct an artifact |
 | POST | `/chat` | Generate a reply using retrieved source passages and optional recent turns |
 | POST / GET | `/profiles/{profile_id}/sessions` | Create or list persistent chat sessions |
-| GET | `/profiles/{profile_id}/sessions/{session_id}` | Read revision, topic, and turn count |
+| GET | `/profiles/{profile_id}/sessions/{session_id}` | Read revision, topic, turn count and mood |
+| PATCH | `/profiles/{profile_id}/sessions/{session_id}/mood` | Reset, disable or enable the mood in this chat |
 | GET | `/profiles/{profile_id}/sessions/{session_id}/turns` | Browse saved turns with pagination |
 | GET | `/profiles/{profile_id}/live-memories` | Browse user-stated memories, optionally filtered by `active` |
 | PATCH | `/profiles/{profile_id}/live-memories/{memory_id}` | Retract or reactivate a live memory |
@@ -671,6 +686,7 @@ Echo/
 │   │   ├── claims.py            # Claim review and quote validation
 │   │   ├── reply_examples.py    # Separate local search for conversational tone
 │   │   ├── llm.py               # Provider interface, OpenAI adapter, settings
+│   │   ├── mood.py              # Conversation pace, humor and time-based recovery
 │   │   ├── sessions.py          # Persistent turns, live memory, topic/revision handling
 │   │   ├── persona.py           # Paired replies and response habits
 │   │   ├── persona_patterns.py  # Local observations and candidate cues
@@ -710,8 +726,9 @@ Echo/
 
 ## Current limits and next steps
 
-- Phases 8 through 10 are complete. Phase 11 will add a temporary mood for
-  each conversation. Temporary chats and hosted-model evaluation remain planned.
+- Phases 8 through 11 are complete. Phase 12 will add temporary chats and
+  separate controls for saving conversations and learning across chats.
+  Hosted-model evaluation remains planned.
 - Reply matching uses adjacent messages, which can misidentify the intended
   recipient in a group. Search may miss paraphrases. See the
   [matching and privacy details](backend/README.md#reply-example-search).

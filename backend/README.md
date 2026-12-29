@@ -502,8 +502,42 @@ before retrying with a new revision to avoid repeating an accepted message.
 
 `GET /profiles/{profile_id}/sessions` supports `limit` and `offset`.
 `GET /profiles/{profile_id}/sessions/{session_id}` returns the current revision,
-topic and turn count. `/turns` under that session returns ordered, paginated
+topic, mood and turn count. `/turns` under that session returns ordered, paginated
 turns (`limit` 1–200, `offset` 0 or greater). IDs are scoped to the profile.
+
+### Conversation mood
+
+API 0.14 returns `mood` on `POST /chat` and individual session reads. Echo's
+delivery starts neutral and enabled. Energy and playfulness range from -3
+to 3. The planner identifies a request for quiet, a supportive exchange,
+banter, celebration, a subject switch or a check-in using the existing
+planning call. A cue moves each signal by at most one step. A switch
+moves both toward zero. Asking about the current mood leaves it unchanged.
+Every 30 minutes since the last adjustment brings each signal one step
+closer to zero, including time while the server is stopped.
+
+Use `PATCH /profiles/{profile_id}/sessions/{session_id}/mood` with
+`{"revision": 2, "action": "reset"}`. Actions are `reset`, `disable` and
+`enable`. Disabling clears the state. Reset keeps the enabled setting.
+A successful edit returns the session with a new revision for subsequent
+chat requests. It creates no turn and preserves the follow-up cooldown.
+Conflicts return 409, including an in-flight reply overtaken by a reset.
+
+Only the latest saved state and adjustment time are kept in `session_moods`,
+created automatically on startup. Mood changes commit with the exchange.
+Refusals, explicit memory saves and pure recall do not advance the mood.
+Retracting a live memory clears active moods across the profile and keeps
+disabled settings. Deleting a session's profile removes its state.
+
+The conversational draft can receive pace and humor guidance. Check-ins
+can supply the expected pace to the conversational reviewer. Mood is never
+passed to retrieval, factual generation or source verification. It cannot
+add a live memory. Reviewed voice and follow-up controls remain in effect.
+
+A stateless client can pass the returned `mood` object back with `recent_turns`.
+Omit it to start neutral or pass `{"enabled": false}` to disable. No mood is
+stored for these requests. Saved session requests reject client mood overrides.
+The browser still uses saved sessions until Phase 12.
 
 ### Stored history, topic hints and follow-ups
 

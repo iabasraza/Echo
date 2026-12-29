@@ -4,6 +4,7 @@ import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import App from "./App";
 
 let revision = 0;
+let mood = { enabled: true, energy: -1, playfulness: -1, updated_at: null };
 let turns: unknown[] = [];
 let failChat = false;
 let conflict = false;
@@ -21,6 +22,7 @@ const session = () => ({
   revision,
   turn_count: turns.length,
   topic: null,
+  mood,
 });
 const fetchMock = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -31,7 +33,23 @@ const fetchMock = vi.fn(
       data = [{ id: "profile1", name: "Learning profile" }];
     else if (path.includes("/sessions?")) data = [session()];
     else if (path.endsWith("/sessions/session1")) data = session();
-    else if (path.endsWith("/turns/a3/reply-examples")) {
+    else if (path.endsWith("/sessions/session1/mood")) {
+      const change = JSON.parse(init!.body as string);
+      if (conflict || change.revision !== revision) {
+        status = 409;
+        revision = 4;
+        data = { detail: "Session changed." };
+      } else {
+        revision++;
+        mood = {
+          ...mood,
+          energy: 0,
+          playfulness: 0,
+          enabled: change.action !== "disable",
+        };
+        data = session();
+      }
+    } else if (path.endsWith("/turns/a3/reply-examples")) {
       data = [
         {
           prompt: "Feeling nervous",
@@ -99,6 +117,7 @@ const fetchMock = vi.fn(
 beforeEach(() => {
   localStorage.clear();
   revision = 0;
+  mood = { enabled: true, energy: -1, playfulness: -1, updated_at: null };
   turns = [];
   failChat = false;
   conflict = false;
@@ -342,4 +361,48 @@ test("tone examples are loaded only on request and stay separate from citations"
   expect(screen.getByText("Message · Undated")).toBeVisible();
   expect(screen.getByText("Reply · 2025-02-09")).toBeVisible();
   expect(screen.getByText(/Import source1/)).toBeVisible();
+});
+
+test("reset and disable affect only the current mood and preserve the draft", async () => {
+  const user = await openChat();
+  await user.type(screen.getByLabelText("Message"), "Still here");
+  await user.click(screen.getByText("Quiet"));
+  const reset = screen.getByRole("button", { name: "Reset mood" });
+  await user.click(reset);
+  expect(await screen.findByText("Steady")).toBeVisible();
+  const toggle = screen.getByLabelText("Adapt mood in this chat");
+  await user.click(toggle);
+  expect(await screen.findByText("Off")).toBeVisible();
+  expect(reset).toBeDisabled();
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  expect(await screen.findByText("Steady")).toBeVisible();
+  expect(screen.getByLabelText("Message")).toHaveValue("Still here");
+  const changes = fetchMock.mock.calls.filter(([url]) =>
+    String(url).endsWith("/mood"),
+  );
+  expect(
+    changes.map(([, init]) => [init?.method, JSON.parse(init?.body as string)]),
+  ).toEqual([
+    ["PATCH", { action: "reset", revision: 0 }],
+    ["PATCH", { action: "disable", revision: 1 }],
+    ["PATCH", { action: "enable", revision: 2 }],
+  ]);
+  expect(fetchMock.mock.calls.some(([url]) => url === "/chat")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Send ↑" }));
+  const request = fetchMock.mock.calls.find(([url]) => url === "/chat")!;
+  expect(JSON.parse(request[1]?.body as string).session_revision).toBe(3);
+});
+
+test("a stale mood edit reloads the session and keeps the draft", async () => {
+  const user = await openChat();
+  await user.type(screen.getByLabelText("Message"), "Draft");
+  await user.click(screen.getByText("Quiet"));
+  conflict = true;
+  await user.click(screen.getByLabelText("Adapt mood in this chat"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Session changed.",
+  );
+  expect(screen.getByLabelText("Adapt mood in this chat")).toBeChecked();
+  expect(screen.getByLabelText("Message")).toHaveValue("Draft");
 });

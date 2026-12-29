@@ -2,7 +2,14 @@ export interface Profile {
   id: string;
   name: string;
 }
+export interface Mood {
+  enabled: boolean;
+  energy: number;
+  playfulness: number;
+  updated_at: string | null;
+}
 export interface Session {
+  mood?: Mood;
   id: string;
   title: string;
   revision: number;

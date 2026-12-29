@@ -235,3 +235,13 @@ class TurnExamples(Base):
     __tablename__ = "turn_examples"
     turn_id: Mapped[str] = mapped_column(ForeignKey("chat_turns.id", ondelete="CASCADE"), primary_key=True)
     sources: Mapped[list] = mapped_column(JSON)
+
+
+class SessionMood(Base):
+    """Only the current simulation settings, with no history of emotional signals."""
+    __tablename__ = "session_moods"
+    session_id: Mapped[str] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool]
+    energy: Mapped[int]
+    playfulness: Mapped[int]
+    updated_at: Mapped[datetime | None]

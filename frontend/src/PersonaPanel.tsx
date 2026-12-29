@@ -63,13 +63,23 @@ const empty: Pair = {
 export default function PersonaPanel({
   base,
   onBusy,
+  guided,
+  onSaved,
 }: {
   base: string;
   onBusy: (busy: boolean) => void;
+  guided?: {
+    conversation: Conversation;
+    ready: boolean;
+    onReview: (review: boolean) => void;
+  };
+  onSaved?: (persona: Persona) => void;
 }) {
+  const selected = guided?.conversation;
   const url = base + "/persona";
   const [imports, setImports] = useState<Conversation[]>([]);
   const [speakers, setSpeakers] = useState<string[]>([]);
+  const [speakersLoaded, setSpeakersLoaded] = useState(false);
   const [saved, setSaved] = useState<Persona | null>(null);
   const [pair, setPair] = useState<Pair>(empty);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -96,21 +106,32 @@ export default function PersonaPanel({
     setNotice("");
     setPreview(null);
     Promise.all([
-      api<Conversation[]>(base + "/conversations", undefined, "GET", signal),
+      selected
+        ? Promise.resolve([selected])
+        : api<Conversation[]>(
+            base + "/conversations",
+            undefined,
+            "GET",
+            signal,
+          ),
       api<Persona | null>(url, undefined, "GET", signal),
     ])
       .then(([rows, current]) => {
         if (signal.aborted) return;
         setImports(rows);
         setSaved(current);
+        const matching =
+          !selected || current?.conversation_id === selected.id
+            ? current
+            : null;
         setPair({
-          conversation_id: current?.conversation_id ?? rows[0]?.id ?? "",
-          user_speaker: current?.user_speaker ?? "",
-          target_speaker: current?.target_speaker ?? "",
+          conversation_id: matching?.conversation_id ?? rows[0]?.id ?? "",
+          user_speaker: matching?.user_speaker ?? "",
+          target_speaker: matching?.target_speaker ?? "",
         });
-        setDraft(current?.habits ?? null);
-        setEnabled(current?.enabled ?? false);
-        setShareExamples(!!current?.share_reply_examples);
+        setDraft(selected ? null : (matching?.habits ?? null));
+        setEnabled(!!selected || !!matching?.enabled);
+        setShareExamples(!!matching?.share_reply_examples);
         setConflict(false);
       })
       .catch((e) => {
@@ -120,10 +141,11 @@ export default function PersonaPanel({
         if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [base, url, reload]);
+  }, [base, url, reload, selected]);
 
   useEffect(() => {
     setSpeakers([]);
+    setSpeakersLoaded(false);
     if (!pair.conversation_id) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -136,7 +158,10 @@ export default function PersonaPanel({
       signal,
     )
       .then((rows) => {
-        if (!signal.aborted) setSpeakers(rows);
+        if (!signal.aborted) {
+          setSpeakers(rows);
+          setSpeakersLoaded(true);
+        }
       })
       .catch((e) => {
         if (!signal.aborted) setError(errorText(e));
@@ -148,7 +173,7 @@ export default function PersonaPanel({
     setPair(next);
     setPreview(null);
     setDraft(null);
-    setEnabled(false);
+    setEnabled(!!guided);
     setShareExamples(false);
     setNotice("");
     setError("");
@@ -170,15 +195,34 @@ export default function PersonaPanel({
   }
   return (
     <>
-      <p className="eyebrow">AI SIMULATION</p>
-      <h2>Conversation persona</h2>
-      <p className="muted">
-        Choose a pair to see how one person replies to the other. Preview runs
-        locally. You can choose whether Echo also sends selected examples to the
-        model.
-      </p>
+      {guided ? (
+        <>
+          <h2>{preview ? "Review the persona" : "Who’s in this chat?"}</h2>
+          <p className="muted">
+            {preview
+              ? "Check the suggested habits and adjust anything that feels off."
+              : "Choose yourself and the person whose replies Echo should simulate. The preview runs locally."}
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="eyebrow">AI SIMULATION</p>
+          <h2>Conversation persona</h2>
+          <p className="muted">
+            Choose a pair to see how one person replies to the other. Preview
+            runs locally. You can choose whether Echo also sends selected
+            examples to the model.
+          </p>
+        </>
+      )}
       {error && (
-        <div role="alert" className="notice error">
+        <div
+          role="alert"
+          className="notice error"
+          ref={(element) => {
+            element?.scrollIntoView?.({ block: "nearest" });
+          }}
+        >
           {error}
         </div>
       )}
@@ -197,39 +241,57 @@ export default function PersonaPanel({
           </p>
         )
       )}
-      {(saved || error) && (
+      {((!guided && saved) || error) && (
         <button
           className="secondary full"
           disabled={busy || loading}
-          onClick={() => setReload((n) => n + 1)}
+          onClick={() => {
+            guided?.onReview(false);
+            setReload((n) => n + 1);
+          }}
         >
-          Reload persona and discard edits
+          {guided
+            ? "Reload speakers and discard edits"
+            : "Reload persona and discard edits"}
         </button>
       )}
-      {saved && (
+      {saved && !guided && (
         <p className="muted small">
           {saved.enabled ? "Enabled" : "Disabled"} · {saved.target_speaker}{" "}
           replying to {saved.user_speaker} · revision {saved.revision}
         </p>
       )}
-      {!!imports.length && (
+      {!!imports.length && !(guided && preview) && (
         <div className="stack">
-          <label>
-            Transcript
-            <select
-              disabled={locked}
-              value={pair.conversation_id}
-              onChange={(e) =>
-                choose({ ...empty, conversation_id: e.target.value })
-              }
-            >
-              {imports.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          {selected ? (
+            <p className="selected-import">
+              <strong>{selected.title}</strong> · {selected.message_count}{" "}
+              messages
+            </p>
+          ) : (
+            <label>
+              Transcript
+              <select
+                disabled={locked}
+                value={pair.conversation_id}
+                onChange={(e) =>
+                  choose({ ...empty, conversation_id: e.target.value })
+                }
+              >
+                {imports.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {speakersLoaded && speakers.length < 2 && (
+            <p className="notice">
+              Echo needs two people with text messages. Choose another
+              transcript or check the participant labels in your export.
+            </p>
+          )}
           {(["user_speaker", "target_speaker"] as const).map((key) => (
             <label key={key}>
               {key === "user_speaker" ? "I am" : "Model replies from"}
@@ -251,9 +313,10 @@ export default function PersonaPanel({
             <p className="muted small">Choose two different participants.</p>
           )}
           <button
-            className="secondary"
+            className={guided ? "primary" : "secondary"}
             disabled={
               locked ||
+              !speakersLoaded ||
               !pair.user_speaker ||
               !pair.target_speaker ||
               pair.user_speaker === pair.target_speaker
@@ -262,15 +325,40 @@ export default function PersonaPanel({
               run(async () => {
                 const result = await api<Preview>(url + "/preview", pair);
                 setPreview(result);
+                guided?.onReview(true);
                 setDraft(
-                  (current) => current ?? applySuggestions(result, null),
+                  (current) =>
+                    current ??
+                    (saved &&
+                    saved.conversation_id === pair.conversation_id &&
+                    saved.user_speaker === pair.user_speaker &&
+                    saved.target_speaker === pair.target_speaker
+                      ? saved.habits
+                      : applySuggestions(result, null)),
                 );
               })
             }
           >
-            Preview habits
+            {guided
+              ? busy
+                ? "Reading replies…"
+                : "Confirm speakers"
+              : "Preview habits"}
           </button>
         </div>
+      )}
+      {guided && preview && (
+        <button
+          className="secondary"
+          disabled={busy}
+          onClick={() => {
+            setPreview(null);
+            setDraft(null);
+            guided.onReview(false);
+          }}
+        >
+          Change speakers
+        </button>
       )}
       {preview && (
         <section className="analysis-summary" aria-label="Observed replies">
@@ -302,7 +390,8 @@ export default function PersonaPanel({
           </p>
           {preview.reply_count < 20 && (
             <p className="notice">
-              Small sample. Review suggestions carefully.
+              Small sample. Adjust the suggestions below or choose a longer chat
+              with more replies between these two speakers.
             </p>
           )}
           {preview.truncated && (
@@ -330,6 +419,7 @@ export default function PersonaPanel({
           className="stack"
           onSubmit={(event) => {
             event.preventDefault();
+            if (guided && !guided.ready) return;
             void run(async () => {
               const result = await api<Persona>(
                 url,
@@ -345,6 +435,7 @@ export default function PersonaPanel({
                 "PUT",
               );
               setSaved(result);
+              onSaved?.(result);
               setShareExamples(!!result.share_reply_examples);
               setNotice(
                 result.enabled
@@ -355,23 +446,28 @@ export default function PersonaPanel({
           }}
         >
           <h3>Review habits</h3>
-          {(Object.keys(options) as (keyof BasicHabits)[]).map((key) => (
-            <label key={key}>
-              {labels[key]}
-              <select
-                value={draft[key]}
-                disabled={locked}
-                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-              >
-                {options[key].map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+          <div className="habit-fields">
+            {(Object.keys(options) as (keyof BasicHabits)[]).map((key) => (
+              <label key={key}>
+                {labels[key]}
+                <select
+                  value={draft[key]}
+                  disabled={locked}
+                  onChange={(e) =>
+                    setDraft({ ...draft, [key]: e.target.value })
+                  }
+                >
+                  {options[key].map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
           <PatternReview
+            compact={!!guided}
             pair={pair}
             preview={preview}
             draft={draft}
@@ -382,18 +478,20 @@ export default function PersonaPanel({
             Enabled Style settings take priority for length, language and tone.
             Saving replaces the previous persona for this profile.
           </p>
-          <label className="remember">
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={locked}
-              onChange={(e) => {
-                setEnabled(e.target.checked);
-                if (!e.target.checked) setShareExamples(false);
-              }}
-            />{" "}
-            Enable persona for future replies
-          </label>
+          {!guided && (
+            <label className="remember">
+              <input
+                type="checkbox"
+                checked={enabled}
+                disabled={locked}
+                onChange={(e) => {
+                  setEnabled(e.target.checked);
+                  if (!e.target.checked) setShareExamples(false);
+                }}
+              />{" "}
+              Enable persona for future replies
+            </label>
+          )}
           <div className="example-sharing">
             <label className="remember">
               <input
@@ -405,15 +503,30 @@ export default function PersonaPanel({
               Share matching reply examples with the model
             </label>
             <p className="muted small">
-              For future conversations, Echo can send up to three short
-              exchanges between {pair.user_speaker} and {pair.target_speaker}{" "}
-              from this transcript to guide tone. Both messages may contain
-              private details. Historical questions still use the profile’s
-              factual search.
+              Echo can send up to three short exchanges between{" "}
+              {pair.user_speaker} and {pair.target_speaker} to guide tone. Both
+              messages may contain private details.
             </p>
           </div>
-          <button className="primary" disabled={locked}>
-            Save reviewed persona
+          {guided && (
+            <p className="muted small">
+              This enables {pair.target_speaker}’s reviewed style for this
+              profile. Starting a fresh temporary chat clears any open temporary
+              messages.{" "}
+              {guided.ready
+                ? ""
+                : "Finish preparing the history above to start."}
+            </p>
+          )}
+          <button
+            className="primary"
+            disabled={locked || (!!guided && !guided.ready)}
+          >
+            {guided
+              ? busy
+                ? "Saving…"
+                : "Enable persona and start chat"
+              : "Save reviewed persona"}
           </button>
         </form>
       )}

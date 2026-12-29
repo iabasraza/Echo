@@ -12,6 +12,8 @@ import type {
 import { appendExchange, neutralMood, recentTurns } from "./temporaryChat";
 import type { TemporaryContext, TemporaryReply } from "./temporaryChat";
 import Tools from "./Tools";
+import ChatSetup from "./ChatSetup";
+import { usePreparation, PreparationNotice, ModelNotice } from "./Preparation";
 import PersonaPanel from "./PersonaPanel";
 import StylePanel from "./StylePanel";
 import ArtifactPanel from "./ArtifactPanel";
@@ -25,6 +27,9 @@ export default function Workspace({
   onBusy: (busy: boolean) => void;
 }) {
   const base = `/profiles/${profile.id}`;
+  const preparation = usePreparation(base);
+  const speaker = preparation.status?.target_speaker;
+  const [setup, setSetup] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [temporaryMood, setTemporaryMood] = useState(neutralMood);
@@ -41,14 +46,22 @@ export default function Workspace({
     | "sources"
     | "history"
     | "memory"
-    | "import"
+    | null
     | "persona"
     | "style"
     | "review"
     | "timeline"
-  >("sources");
+  >(null);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [refresh, setRefresh] = useState(0);
+  const tools = useRef<HTMLElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (tab) {
+      tools.current?.focus();
+      tools.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [tab]);
   const bottom = useRef<HTMLDivElement>(null);
   useEffect(() => {
     onBusy(busy || loading || reviewBusy);
@@ -91,7 +104,8 @@ export default function Workspace({
     };
   }, [session, clearTemporary]);
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
+    if (turns.length)
+      bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, [turns]);
 
   async function selectChat(id: string) {
@@ -245,7 +259,12 @@ export default function Workspace({
         clearTemporary();
         setMessage(text);
       }
-      const conflict = session && e instanceof ApiError && e.status === 409;
+      if (e instanceof ApiError && (e.status === 409 || e.status === 503))
+        preparation.refresh();
+      const indexRequired =
+        e instanceof ApiError && e.status === 409 && /index/i.test(e.message);
+      const conflict =
+        session && e instanceof ApiError && e.status === 409 && !indexRequired;
       if (conflict) {
         try {
           await reloadSession(session.id);
@@ -256,7 +275,9 @@ export default function Workspace({
       setError(
         accepted
           ? "Your message was saved, but the view could not refresh. Reload this page before sending another message."
-          : `${errorText(e)}${conflict ? " Review the refreshed conversation before trying again." : ""}`,
+          : indexRequired
+            ? "Finish preparing your history above, then send your message again."
+            : `${errorText(e)}${conflict ? " Review the refreshed conversation before trying again." : ""}`,
       );
       if (accepted) setLoading(true);
     } finally {
@@ -264,21 +285,64 @@ export default function Workspace({
       setBusy(false);
     }
   }
+  function backToChat() {
+    setTab(null);
+    setSetup(false);
+    window.requestAnimationFrame(() => composer.current?.focus());
+  }
+  if (setup) {
+    return (
+      <ChatSetup
+        base={base}
+        preparation={preparation}
+        busy={reviewBusy}
+        onBusy={setReviewBusy}
+        onClose={backToChat}
+        onStart={() => {
+          clearTemporary();
+          setSession(null);
+          preparation.refresh();
+          backToChat();
+        }}
+      />
+    );
+  }
+  const hasHistory = preparation.status && preparation.status.state !== "empty";
   return (
-    <>
+    <div className={tab ? "workspace with-tools" : "workspace"}>
       <header className="workspace-header">
         <div>
-          <p className="eyebrow">YOUR WORKSPACE / {profile.name}</p>
-          <h1>Conversations, with context.</h1>
+          <p className="eyebrow">AI SIMULATION · {profile.name}</p>
+          <h1>
+            {speaker ? (
+              <>
+                Chat with <bdi>{speaker}</bdi>
+              </>
+            ) : (
+              "Chat with Echo"
+            )}
+          </h1>
         </div>
-        <button
-          className="secondary"
-          disabled={reviewBusy}
-          onClick={() => setTab("import")}
-        >
-          ↥ Import transcript
-        </button>
+        <div className="chat-actions">
+          <button
+            className="secondary"
+            disabled={locked}
+            onClick={() => setSetup(true)}
+          >
+            ↥ Import transcript
+          </button>
+          <button
+            className="secondary"
+            disabled={reviewBusy || busy}
+            aria-expanded={!!tab}
+            onClick={() => (tab ? backToChat() : setTab("history"))}
+          >
+            {tab ? "Back to chat" : "Tools"}
+          </button>
+        </div>
       </header>
+      <PreparationNotice preparation={preparation} />
+      <ModelNotice preparation={preparation} />
       <div className="workspace-grid">
         <section className="chat-panel" aria-label="Chat">
           <div className="chat-toolbar">
@@ -355,16 +419,29 @@ export default function Workspace({
             ) : !turns.length ? (
               <div className="chat-welcome">
                 <span className="echo-mark">◖</span>
-                <h2>Start a conversation with Echo.</h2>
+                <h2>
+                  {speaker ? (
+                    <>
+                      Say hello to <bdi>{speaker}</bdi>.
+                    </>
+                  ) : (
+                    "Who would you like to chat with?"
+                  )}
+                </h2>
                 <p>
-                  {session
-                    ? "Say hello or ask about a past conversation."
-                    : "Chat here temporarily, or choose Save chat before your first message."}
+                  {speaker
+                    ? "Echo uses the reviewed persona and looks up shared history in your imports."
+                    : "Use a chat export to shape Echo’s replies, or just start typing."}
                 </p>
-                <div className="hint">
-                  After importing a chat, open Persona to choose whose replies
-                  Echo should model.
-                </div>
+                {!speaker && (
+                  <button
+                    className="primary"
+                    disabled={locked}
+                    onClick={() => setSetup(true)}
+                  >
+                    {hasHistory ? "Continue setup" : "Set up a chat"}
+                  </button>
+                )}
               </div>
             ) : (
               turns.map((turn) => (
@@ -426,8 +503,11 @@ export default function Workspace({
               Message
             </label>
             <textarea
+              ref={composer}
               id="message"
-              placeholder="Message Echo…"
+              placeholder={
+                speaker ? "Message " + speaker + "…" : "Message Echo…"
+              }
               autoComplete="off"
               maxLength={220}
               value={message}
@@ -460,7 +540,9 @@ export default function Workspace({
                 <>
                   {session
                     ? "Saved locally. Sending a message does not add it to profile memory."
-                    : "Temporary. Only the last 8 messages stay in this tab. Closing or switching chats clears them."}{" "}
+                    : turns.length
+                      ? "Temporary. Only the last 8 messages stay in this tab. Closing or switching chats clears them."
+                      : "Temporary by default. Choose Save chat before sending to keep this conversation."}{" "}
                   When configured, OpenAI processes messages and selected
                   context. AI replies can be wrong.
                 </>
@@ -468,90 +550,100 @@ export default function Workspace({
             </p>
           </form>
         </section>
-        <aside className="inspector">
-          <nav className="tabs" aria-label="Workspace tools">
-            {(
-              [
-                "sources",
-                "history",
-                "memory",
-                "import",
-                "persona",
-                "style",
-                "review",
-                "timeline",
-              ] as const
-            ).map((item) => (
-              <button
-                key={item}
-                disabled={reviewBusy}
-                aria-pressed={tab === item}
-                className={tab === item ? "active" : ""}
-                onClick={() => setTab(item)}
-              >
-                {item === "history"
-                  ? "Transcript"
-                  : item[0].toUpperCase() + item.slice(1)}
-              </button>
-            ))}
-          </nav>
-          <div className="inspector-body">
-            {tab === "sources" ? (
-              <>
-                <p className="eyebrow">FOLLOW THE EVIDENCE</p>
-                <h2>Where a reply comes from</h2>
-                <p className="muted">
-                  Select “Inspect sources” below a reply to see its quoted
-                  evidence. Imported history and live memories stay distinct.
-                </p>
-                {citations.length ? (
-                  citations.map((citation, index) => (
-                    <div className="evidence" key={index}>
-                      <span className="badge">
-                        {citation.message_id
-                          ? "Imported message"
-                          : "Live memory"}
-                      </span>
-                      <blockquote>{citation.quote}</blockquote>
-                      <p className="source-id">
-                        {citation.message_id ?? citation.memory_id}
-                      </p>
-                      <p className="muted small">
-                        Quoted at reply time. A live memory may since have been
-                        retracted.
-                      </p>
+        {tab && (
+          <aside
+            className="inspector"
+            tabIndex={-1}
+            ref={tools}
+            aria-label="Chat tools"
+          >
+            <nav className="tabs" aria-label="Workspace tools">
+              {(
+                [
+                  "sources",
+                  "history",
+                  "memory",
+                  "persona",
+                  "style",
+                  "review",
+                  "timeline",
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item}
+                  disabled={reviewBusy}
+                  aria-pressed={tab === item}
+                  className={tab === item ? "active" : ""}
+                  onClick={() => setTab(item)}
+                >
+                  {item === "history"
+                    ? "Transcript"
+                    : item[0].toUpperCase() + item.slice(1)}
+                </button>
+              ))}
+            </nav>
+            <div className="inspector-body" key={tab}>
+              {tab === "sources" ? (
+                <>
+                  <p className="eyebrow">FOLLOW THE EVIDENCE</p>
+                  <h2>Where a reply comes from</h2>
+                  <p className="muted">
+                    Select “Inspect sources” below a reply to see its quoted
+                    evidence. Imported history and live memories stay distinct.
+                  </p>
+                  {citations.length ? (
+                    citations.map((citation, index) => (
+                      <div className="evidence" key={index}>
+                        <span className="badge">
+                          {citation.message_id
+                            ? "Imported message"
+                            : "Live memory"}
+                        </span>
+                        <blockquote>{citation.quote}</blockquote>
+                        <p className="source-id">
+                          {citation.message_id ?? citation.memory_id}
+                        </p>
+                        <p className="muted small">
+                          Quoted at reply time. A live memory may since have
+                          been retracted.
+                        </p>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="empty-card">
+                      No reply selected yet.
+                      <br />
+                      Your sources will appear here.
                     </div>
-                  ))
-                ) : (
-                  <div className="empty-card">
-                    No reply selected yet.
-                    <br />
-                    Your sources will appear here.
-                  </div>
-                )}
-              </>
-            ) : tab === "persona" ? (
-              <PersonaPanel base={base} onBusy={setReviewBusy} />
-            ) : tab === "style" ? (
-              <StylePanel base={base} onBusy={setReviewBusy} />
-            ) : tab === "timeline" ? (
-              <TimelinePanel base={base} />
-            ) : tab === "review" ? (
-              <ArtifactPanel base={base} onBusy={setReviewBusy} />
-            ) : (
-              <Tools
-                key={`${tab}-${refresh}`}
-                tab={tab}
-                base={base}
-                onForget={forgetContext}
-                onBusy={setReviewBusy}
-                chatBusy={busy || loading}
-              />
-            )}
-          </div>
-        </aside>
+                  )}
+                </>
+              ) : tab === "persona" ? (
+                <PersonaPanel
+                  base={base}
+                  onBusy={setReviewBusy}
+                  onSaved={() => preparation.refresh()}
+                />
+              ) : tab === "style" ? (
+                <StylePanel base={base} onBusy={setReviewBusy} />
+              ) : tab === "timeline" ? (
+                <TimelinePanel base={base} />
+              ) : tab === "review" ? (
+                <ArtifactPanel base={base} onBusy={setReviewBusy} />
+              ) : (
+                <Tools
+                  key={`${tab}-${refresh}`}
+                  tab={tab}
+                  base={base}
+                  onForget={forgetContext}
+                  onBusy={setReviewBusy}
+                  chatBusy={busy || loading}
+                />
+              )}
+            </div>
+          </aside>
+        )}
       </div>
-    </>
+    </div>
   );
 }
 

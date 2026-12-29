@@ -9,7 +9,7 @@ from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
 from filelock import FileLock
-from typing import Protocol
+from typing import Callable, Protocol
 from uuid import uuid4
 
 from sqlalchemy import delete, insert, select
@@ -160,7 +160,7 @@ class RetrievalService:
             raise ValueError("Embedding provider returned invalid vectors")
         return vectors
 
-    def build(self, profile_id: str) -> dict:
+    def build(self, profile_id: str, *, progress: Callable[[int, int], None] | None = None) -> dict:
         """Publish only after every vector is stored; keep the previous snapshot on failure."""
         with self.build_lock:
             with self.database.sessions() as session:
@@ -169,6 +169,8 @@ class RetrievalService:
                     Conversation.profile_id == profile_id,
                 ).order_by(Conversation.id, Message.sequence_number)))
                 chunks = make_chunks(messages)
+            if progress:
+                progress(0, len(chunks))
             name = "echo-" + uuid4().hex
             created = False
             try:
@@ -187,6 +189,8 @@ class RetrievalService:
                             "spans": json.dumps(chunk.spans),
                         } for chunk in batch],
                     )
+                    if progress:
+                        progress(start + len(batch), len(chunks))
                 with self.database.sessions.begin() as session:
                     if source_fingerprint(session, profile_id) != fingerprint:
                         raise IndexRequired("Imports changed during indexing. Build the index again.")

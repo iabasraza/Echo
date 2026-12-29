@@ -54,13 +54,14 @@ browser code or `VITE_*` variables.
    A 409 session conflict refreshes the conversation before a deliberate retry;
    there is no automatic chat resubmission. Provider errors keep the draft.
    Turn/session/memory pagination retrieves older records too.
-4. **Tools.tsx** contains the import, transcript, and memory panels. `File.text()`
-   reads the chosen `.txt` export in the browser, then posts its contents to the
-   existing JSON import route. Select the date order explicitly. The client caps
-   files at 8 MB and text at 2,000,000 characters; the server validates again.
-5. **styles.css** defines the responsive layout and keyboard focus states.
-   At narrower widths, the inspection panel moves below chat. No styling or
-   component library is needed for this checkpoint.
+4. **ChatSetup.tsx** guides the user through **ImportPanel.tsx** and
+   **PersonaPanel.tsx**. Choose an existing import or a text export up to 8 MB
+   and 2,000,000 characters. **Preparation.tsx** starts the background build
+   and polls during active work. Returning to the profile checks the server
+   before offering a retry. No duplicate upload is needed.
+5. **Tools.tsx** contains direct transcript search and memory controls.
+   **Tools** opens the optional inspector beside chat on wide screens.
+   On narrow screens, **Back to chat** returns to the same conversation.
 
 The useful distinction: **state is the current screen; SQLite is the saved
 record**. Reloading the page reconstructs the screen from the API. Profile
@@ -72,17 +73,19 @@ state. Read effects cancel requests when their selection changes.
 Create a profile. Type “I prefer studying in the evening”, select
 **Remember for future chats**, and click **Save memory**. Only this statement
 is stored in temporary mode. Saving a statement works without a model key.
-Open **Memory** to retract, restore or delete it. Withdrawing an active
+Open **Tools → Memory** to retract, restore or delete it. Withdrawing an active
 statement clears temporary context. Saved messages and quotes remain visible.
 Reload and choose an existing chat from the menu to reopen its stored turns.
 
-Import `../backend/tests/fixtures/whatsapp_sample.txt` into a tutorial profile
-using day-first dates. It contains fictional messages. Click **Build search
-index**; the first nonempty build may download the local embedding model.
-Open **Transcript** and search for `functions`. Rebuild after new imports.
+Choose **Set up a chat** and import `../backend/tests/fixtures/whatsapp_sample.txt`
+using day-first dates. Choose Ali as yourself and Sara for replies. Confirm the
+speakers while Echo prepares history. The first build may download a local model.
+Review the small sample and choose **Enable persona and start chat**.
+Open **Tools → Transcript** to search for `functions`.
 
-Ordinary chat requires the server's model configuration, including the initial
-planning step. With no key, the workspace shows an error and retains your draft.
+AI replies require a configured model. Expand **How to connect**, set
+`OPENAI_API_KEY` and `LLM_MODEL` in `backend/.env`, restart the backend and
+choose **Recheck settings**. Failed requests retain your draft.
 Explicit memory saves still work locally.
 
 ## Evidence and limits
@@ -105,20 +108,18 @@ analysis, diagnostics, generation scope, artifact filtering/paging, source-backe
 corrections, confirm/reject payloads, conflicts, invalid source IDs, and unsaved
 correction guards. An import-form regression also checks explicit undated labels
 and omission of date order.
-They use jsdom and mocked fetch. The native file-picker round trip remains
-unverified by browser automation because its chooser timed out. File reading
-and submission are covered in the component test (jsdom requires dispatching
-submit because its required-file validation does not recognize the uploaded file).
+The suite uses jsdom and mocked fetch. Setup tests cover existing imports,
+speaker selection, progress after reload, retry while editing a persona and
+model configuration guidance.
 
-Real local browser checks covered profile/session creation, memory save and
-retraction, reload persistence, transcript browsing/search, and index rebuild.
-The fictional import was submitted separately over HTTP. Responsive checks at
-390 and 1440 px found no horizontal overflow; no browser errors were reported.
-No hosted model call was made.
+Chrome checks used the production build, file inputs, a disposable database
+and fictional transcripts. Tests at 390 and 1366 px reached local model replies
+and searched the archive. A 768 px check interrupted preparation, retried the
+saved import and verified draft preservation without credentials.
 
 ## Reviewed style and derived records
 
-Open **Style** to load the saved settings and a separate editable draft.
+Open **Tools → Style** to load the saved settings and a separate editable draft.
 Analyze a participant using their exact imported label (e.g. `Sara`) and an
 optional conversation scope. Analysis writes a new revision with metrics and
 suggestions. It does not enable style or replace the draft. Small/truncated
@@ -177,7 +178,7 @@ preserves your draft, past messages and reviewed persona.
 
 ## Conversation persona
 
-After an import, open **Persona** and select both roles. Preview shows up to three
+To edit the persona later, open **Tools → Persona** and select both roles. Preview shows up to three
 general examples plus expandable evidence for each observed pattern. Review
 greetings, support, disagreement, language switching and topic openings. Use
 **No preference** to omit an optional habit. **Use suggested habits** leaves
@@ -220,7 +221,7 @@ different labels.
 
 Only exact, standalone label lines delimit messages. Other colon-ending text
 stays within the message. A standalone configured label inside body text is
-ambiguous, so inspect the resulting transcript before indexing. Inline
+ambiguous, so inspect the result under **Tools → Transcript**. Inline
 `Sara: Hello` does not match the supported undated layout.
 
 The request includes `transcript_format: "speaker-labelled"` and `speakers`, with
@@ -230,8 +231,8 @@ model prompt is told those dates are unknown. No private input file is shipped
 with this feature or its tests.
 
 Existing databases are backed up and upgraded on backend startup. If you had
-an older server running, restart it before importing with the new form. Rebuild
-the semantic index after a successful import as usual.
+an older server running, restart it before importing with the new form. The guided flow
+prepares history in the background after a successful import.
 
 
 ## Reporting failures and CI

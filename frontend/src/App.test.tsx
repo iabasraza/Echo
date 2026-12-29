@@ -31,6 +31,12 @@ const fetchMock = vi.fn(
     let status = 200;
     if (path === "/profiles")
       data = [{ id: "profile1", name: "Learning profile" }];
+    else if (path.endsWith("/preparation"))
+      data = {
+        state: init?.method === "POST" ? "ready" : "empty",
+        model_configured: true,
+      };
+    else if (path.includes("/persona/speakers?")) data = ["Ali", "Sara"];
     else if (path.includes("/sessions?")) data = [session()];
     else if (path.endsWith("/sessions/session1")) data = session();
     else if (path.endsWith("/sessions/session1/mood")) {
@@ -102,7 +108,7 @@ const fetchMock = vi.fn(
     else if (path.endsWith("/persona")) data = null;
     else if (path.endsWith("/conversations")) data = [];
     else if (path.endsWith("/imports")) {
-      data = { id: "import1" };
+      data = { id: "import1", title: "Uploaded", message_count: 2 };
       status = 201;
     } else if (path.endsWith("/memories/index")) data = { chunks: 2 };
     else {
@@ -192,7 +198,7 @@ test("revision conflicts refresh the stored revision before a deliberate retry",
   expect(JSON.parse(requests[1][1]!.body as string).session_revision).toBe(3);
 });
 
-test("imports selected text with explicit date order and surfaces the rebuild step", async () => {
+test("imports selected text with explicit date order and starts preparing history", async () => {
   const user = await openChat();
   await user.click(screen.getByRole("button", { name: "↥ Import transcript" }));
   const file = new File(
@@ -216,9 +222,8 @@ test("imports selected text with explicit date order and surfaces the rebuild st
       fetchMock.mock.calls.some(([path]) => String(path).endsWith("/imports")),
     ).toBe(true),
   );
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "Transcript imported",
-  );
+  expect(await screen.findByText(/History ready for chat/)).toBeVisible();
+  expect(await screen.findByLabelText("I am")).toBeEnabled();
   const request = fetchMock.mock.calls.find(([path]) =>
     String(path).endsWith("/imports"),
   )!;
@@ -231,6 +236,7 @@ test("imports selected text with explicit date order and surfaces the rebuild st
 
 test("browse omits an empty keyword so FastAPI returns all original messages", async () => {
   const user = await openChat();
+  await user.click(screen.getByRole("button", { name: "Tools" }));
   await user.click(screen.getByRole("button", { name: "Transcript" }));
   await screen.findByText("No messages found.");
   const request = fetchMock.mock.calls.find(([path]) =>
@@ -263,7 +269,7 @@ test("undated import sends explicit labels without an invented date order", asyn
   fireEvent.submit(
     screen.getByRole("button", { name: "Import transcript" }).closest("form")!,
   );
-  await screen.findByRole("status");
+  await screen.findByText(/History ready for chat/);
   const request = fetchMock.mock.calls.find(([path]) =>
     String(path).endsWith("/imports"),
   )!;
@@ -311,6 +317,7 @@ test("chat identifies simulated replies and links to persona setup", async () =>
   const user = await openChat();
   expect(await screen.findByText("ECHO · AI SIMULATION")).toBeVisible();
   expect(screen.getByText(/Saved locally/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Tools" }));
   await user.click(screen.getByRole("button", { name: "Persona" }));
   expect(
     await screen.findByText(/Import a transcript with two participants/),

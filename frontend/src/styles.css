@@ -324,14 +324,6 @@ main {
   color: #738074;
   font-size: 0.84rem;
 }
-.hint {
-  font-size: 0.74rem;
-  padding: 13px 17px;
-  background: #f0f1e9;
-  border-radius: 8px;
-  color: #697c69;
-  margin-top: 14px;
-}
 .turn {
   max-width: 90%;
   margin-bottom: 28px;
@@ -542,17 +534,6 @@ main {
 }
 .full {
   width: 100%;
-}
-.conversation-item {
-  padding: 12px 0;
-  border-bottom: 1px solid #dce1d4;
-  display: flex;
-  flex-direction: column;
-  font-size: 0.77rem;
-}
-.conversation-item span {
-  color: #7c8775;
-  font-size: 0.67rem;
 }
 .search-form {
   display: flex;
@@ -870,4 +851,332 @@ main {
 }
 .reply-examples summary {
   cursor: pointer;
+}
+
+/* Chat is the default view. Open the inspector only when it is needed. */
+.workspace {
+  max-width: 940px;
+  margin-inline: auto;
+}
+.workspace.with-tools {
+  max-width: 1400px;
+}
+.workspace:not(.with-tools) .workspace-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-header > div,
+.setup-card,
+.chat-welcome,
+.setup-card label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.workspace-header h1:focus,
+.inspector:focus {
+  outline: none;
+}
+.workspace .chat-welcome {
+  max-width: 480px;
+}
+.chat-panel:has([role="alert"]) .echo-mark {
+  display: none;
+}
+.chat-panel .notice {
+  overflow-wrap: anywhere;
+}
+.workspace .tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.workspace .tabs button {
+  padding-inline: 2px;
+  font-size: 0.72rem;
+}
+.workspace .turn-list {
+  padding-inline: clamp(16px, 4vw, 52px);
+}
+.workspace .turn {
+  max-width: min(90%, 620px);
+}
+.workspace .turn.user {
+  width: fit-content;
+}
+.workspace .composer-bottom .remember {
+  font-size: 0.76rem;
+}
+.workspace .tabs button {
+  color: #536857;
+}
+.workspace .tabs button.active {
+  color: #204736;
+  background: #e7ecdf;
+}
+.workspace .inspector-body {
+  max-height: calc(100dvh - 264px);
+  min-height: 300px;
+}
+.workspace:has(> .model-help, > .prep-note) .chat-panel {
+  height: calc(100dvh - 220px);
+}
+.prep-note,
+.model-help {
+  margin: 0 0 14px;
+  background: #e6eee1;
+  color: #305842;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 0.82rem;
+}
+.prep-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.prep-note.warning,
+.model-help {
+  background: #f4ead5;
+  color: #71491e;
+}
+.model-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.model-help code {
+  overflow-wrap: anywhere;
+}
+.preparing progress {
+  flex: 1;
+  min-width: 0;
+  height: 10px;
+  accent-color: #38684a;
+}
+.setup {
+  max-width: 680px;
+  margin: 0 auto;
+}
+.setup .workspace-header {
+  margin-bottom: 20px;
+}
+.setup-steps {
+  padding: 0;
+  margin: 0 0 22px;
+  list-style: none;
+  display: flex;
+}
+.setup-steps li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 2px solid #d9dfd2;
+  font-size: 0.8rem;
+  color: #627268;
+  padding-bottom: 12px;
+}
+.setup-steps span {
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  height: 24px;
+  width: 24px;
+  background: #e3e7db;
+  border-radius: 50%;
+}
+.setup-steps li.active {
+  color: #274e3b;
+  font-weight: 600;
+  border-color: #47775c;
+}
+.setup-steps .active span {
+  background: #2b5c49;
+  color: white;
+}
+.setup-card {
+  background: #fffefa;
+  border: 1px solid #dce0d6;
+  border-radius: 14px;
+  padding: clamp(20px, 3vw, 36px);
+}
+.setup-card h2 {
+  font-size: 1.65rem;
+  margin: 0 0 12px;
+}
+.setup-card .source-link {
+  margin: 0 0 16px;
+}
+.setup-card h3 {
+  margin: 10px 0 4px;
+  font-size: 0.96rem;
+}
+.setup-card .small,
+.setup-card .stack label,
+.setup-card .source-link,
+.setup-card .notice {
+  font-size: 0.82rem;
+}
+.setup-card .muted {
+  color: #54685a;
+}
+.setup-card .notice {
+  margin: 10px 0;
+}
+.setup-card .stack {
+  gap: 16px;
+  margin: 14px 0 0;
+}
+.setup-card .stack > p {
+  margin-block: 0;
+}
+.setup-card .stack .primary {
+  padding: 13px;
+}
+.existing-imports {
+  max-height: 255px;
+  overflow-y: auto;
+}
+.existing-imports button,
+.selected-import {
+  width: 100%;
+  padding: 14px;
+  margin: 6px 0;
+  background: #edf1e8;
+  border-radius: 8px;
+  color: #305842;
+  font-size: 0.85rem;
+}
+.existing-imports button {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.existing-imports button:hover {
+  background: #dee9d7;
+}
+.existing-imports button span {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.habit-fields {
+  display: grid;
+  gap: 14px;
+}
+.setup .habit-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+  .workspace.with-tools .chat-panel {
+    display: none;
+  }
+  .workspace.with-tools .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace .inspector-body {
+    max-height: none;
+  }
+  .workspace-header {
+    align-items: center;
+  }
+  .chat-actions button {
+    font-size: 0.75rem;
+    padding: 9px;
+  }
+}
+@media (max-width: 640px) {
+  .workspace-header {
+    flex-wrap: wrap;
+    margin-bottom: 15px;
+  }
+  .workspace-header .eyebrow {
+    font-size: 0.62rem;
+    margin-bottom: 4px;
+  }
+  .workspace-header > div:first-child {
+    flex: 1 0 135px;
+  }
+  .workspace-header .secondary {
+    font-size: 0.75rem;
+  }
+  .workspace .chat-panel,
+  .workspace:has(> .model-help, > .prep-note) .chat-panel {
+    height: calc(100dvh - 274px);
+    min-height: 565px;
+  }
+  .workspace .chat-mood {
+    padding-inline: 14px;
+  }
+  .workspace .composer-bottom .remember {
+    font-size: 0.7rem;
+  }
+  .workspace .chat-welcome h2 {
+    font-size: 1.35rem;
+  }
+  .workspace .chat-welcome p {
+    margin: 9px auto;
+  }
+  .workspace .echo-mark {
+    width: 42px;
+    height: 42px;
+    font-size: 2rem;
+    border-radius: 14px;
+  }
+  .setup-steps li {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.7rem;
+  }
+  .setup-card .secondary {
+    white-space: normal;
+  }
+  .setup-card .stack input:not([type="checkbox"]),
+  .setup-card .stack select,
+  .setup-card .stack textarea,
+  .composer textarea {
+    font-size: 16px;
+  }
+  .setup-card .stack input[type="file"] {
+    font-size: 0.78rem;
+  }
+  .setup .habit-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prep-note {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .preparing progress {
+    flex-basis: 100%;
+    order: 3;
+  }
+}
+
+.pattern-options {
+  display: grid;
+  gap: 12px;
+  margin-top: 15px;
+}
+.setup .pattern-disclosure {
+  margin: 0;
+  border-block: 1px solid #e3e7dc;
+  padding: 15px 0;
+}
+.pattern-disclosure summary {
+  font-weight: 600;
+}
+.pattern-disclosure summary small {
+  display: block;
+  font-weight: 400;
+  margin-top: 4px;
+  font-size: 0.76rem;
+}
+.setup .stack .example-sharing {
+  padding-top: 0;
+  border-top: none;
 }

@@ -54,22 +54,29 @@ export default function App() {
     setSelected(id);
     localStorage.setItem("echo.profile", id);
   }
-  if (locked) return (
-    <main>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        setAccessToken(String(new FormData(event.currentTarget).get("token") ?? ""));
-        event.currentTarget.reset();
-        setLoading(true);
-        setAttempt(value => value + 1);
-      }}>
-        <h1>Unlock Echo</h1>
-        <label>API token <input name="token" type="password" required autoFocus /></label>
-        <button disabled={loading}>Unlock</button>
-        <p role="alert">{error}</p>
-      </form>
-    </main>
-  );
+  if (locked)
+    return (
+      <main>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setAccessToken(
+              String(new FormData(event.currentTarget).get("token") ?? ""),
+            );
+            event.currentTarget.reset();
+            setLoading(true);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          <h1>Unlock Echo</h1>
+          <label>
+            API token <input name="token" type="password" required autoFocus />
+          </label>
+          <button disabled={loading}>Unlock</button>
+          <p role="alert">{error}</p>
+        </form>
+      </main>
+    );
   return (
     <div className="app">
       <aside className="rail">
@@ -156,13 +163,14 @@ export default function App() {
               Continue the conversation.
             </h1>
             <p>
-              Create your first profile in the sidebar, then import a WhatsApp
-              text export or start by saving a new memory.
+              Create a profile, then choose <strong>Set up a chat</strong>.
+              Import a WhatsApp export or a speaker-labelled text file and
+              choose whose replies Echo should simulate.
             </p>
             <div className="steps">
               <span>01 · Create a profile</span>
               <span>02 · Bring your history</span>
-              <span>03 · Ask with context</span>
+              <span>03 · Review and chat</span>
             </div>
           </div>
         )}

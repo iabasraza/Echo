@@ -46,11 +46,11 @@ This is the active roadmap. Eight phases follow Phase 7. The original ten engine
 - **Verified.** Temporary follow-ups work without creating a session or changing SQLite or browser storage. Existing chats and memories survive the upgrade. Generated scenes stay out of memory.
 
 ### Phase 13 - Make chat the main experience
-**Planned.** Guide the user from a transcript to a conversation in one flow. Keep advanced controls accessible without requiring familiarity with indexing or retrieval.
+**Complete.** Choose a new or existing transcript, confirm both speakers and review the suggested habits. Enabling the persona opens a fresh temporary chat labelled as an AI simulation.
 
-- Upload a supported export, confirm speakers, prepare the index in the background, review the persona and start talking. Show progress, retry options and a clear AI simulation label.
-- Put sources, the event timeline and memory management behind optional controls. Keep the retention choice visible before sending. Preserve existing imports and the ability to search the archive directly.
-- **Acceptance.** A new user can complete the flow on desktop and mobile without manual API calls. Interrupted preparation resumes safely. Missing credentials and limited samples have clear recovery instructions.
+- **Setup.** Echo prepares history in the background while you review replies. Follow progress or retry without uploading the file again. Small samples and missing model keys have recovery instructions.
+- **Chat.** Choose whether to save before sending. Open Tools to search original messages, manage memories or view the timeline. Inspect sources directly from a cited reply.
+- **Verified.** Desktop and mobile browser checks reached a first reply with a local model. Reloading during preparation and retrying a failed build preserved the import. Missing credentials kept the draft intact.
 
 ## Evaluation and release
 

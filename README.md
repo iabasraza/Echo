@@ -16,7 +16,7 @@ Each profile can also analyze a speaker's writing patterns and apply reviewed
 presentation settings to model replies.
 The grounded chat endpoint is implemented with an OpenAI adapter; provider behavior
 is tested with mocked HTTP responses. The frontend supports profile selection,
-saved chat sessions, transcript file import and browsing, explicit indexing,
+saved chat sessions, guided transcript import, background history preparation,
 citation inspection, live-memory review, style settings, and source-backed
 summary/reference review. A live hosted-model evaluation
 remains pending.
@@ -38,7 +38,7 @@ remains pending.
 | Reply examples | Phase 10 complete | Search the chosen pair’s replies for tone with separate approval and inspect examples independently of factual sources |
 | Chat retention | Phase 12 complete | Temporary by default, optional saved sessions and independent memory review, retraction and deletion |
 | Conversation mood | Phase 11 complete | Adapt pace, humor and initiative per chat, with gradual recovery and reset controls |
-| Web interface | Implemented locally | React/Vite/TypeScript, persistent chat, .txt import, indexing, transcript search, source quotes, live-memory retraction, style and artifact review |
+| Web interface | Phase 13 complete | Guided upload, speaker confirmation, background preparation and persona review. Chat opens first, with archive and settings in Tools |
 | Quality and deployment readiness | Complete | Private request metadata, error references, GitHub Actions checks, optional bearer-token auth (`ECHO_API_TOKEN`), SQLite backup & profile deletion tooling |
 
 See [Tests](#tests) for the current verification commands.
@@ -107,20 +107,27 @@ Open [Echo workspace](http://127.0.0.1:5173/). Vite forwards API requests to
 FastAPI on the same browser origin. This is a local development setup; it is
 not a published deployment. The backend still serves its API docs on port 8001.
 
-1. Choose a profile. Start typing in the temporary chat or choose **Save chat**
-   before sending to keep this conversation locally. Reopen a saved chat from
-   the conversation menu. **+ New chat** always starts fresh.
-2. Type “I prefer studying in the evening”, select **Remember for future chats**,
-   and choose **Save memory**. This saves your statement locally without a model call.
-3. Open **Memory** to review, retract, restore or delete that statement.
-   Reloading opens a fresh temporary chat. Previously saved chats remain available.
-4. Choose **Import transcript**, select the transcript format and `.txt` file,
-   then set the date order for WhatsApp or exact participant labels for undated
-   text. Import and click **Build search index** after every new import.
-5. Open **Transcript** to browse the original messages and search their words.
-6. Ask a question in chat. Hosted model replies require server configuration;
-   errors preserve your draft. Use **Inspect sources** below a cited reply to
-   read the quoted evidence and distinguish historical messages from live memory.
+1. Create a profile and choose **Set up a chat**. You can use a saved import or
+   select a `.txt` file. Choose the date order for WhatsApp or enter the exact
+   participant labels for undated text. Click **Import transcript**.
+2. Choose **I am** and **Model replies from**, then **Confirm speakers**.
+   Echo prepares your history locally while you review how the other person
+   replies. The first run may download a model of about 79 MB.
+3. Review the suggested habits. Expand **More patterns and personal cues** to
+   edit optional settings. Sharing example exchanges with the model is opt-in.
+   Choose **Enable persona and start chat** to open a fresh AI simulation.
+4. Start typing in temporary mode or choose **Save chat** before the first
+   message. To keep just one statement across chats, select **Remember for
+   future chats** and click **Save memory**. Manage it under **Tools → Memory**.
+5. Use **Inspect sources** below a cited reply to see the evidence. Open
+   **Tools → Transcript** to search the original messages directly.
+
+If you leave during preparation, reopen the same profile. Echo checks progress
+and offers **Resume preparation** or **Retry preparation** when needed.
+Choose **Continue setup** or **Import transcript** to reopen a saved import.
+You may need to reselect speakers and review unsaved edits. Existing saved
+chats reopen from the conversation menu. If model settings are missing, open
+**How to connect** for instructions. Local setup and archive search still work.
 
 The browser stores only the selected profile ID in localStorage. SQLite holds
 imported transcripts, saved turns and explicitly remembered statements.
@@ -136,16 +143,15 @@ npm run build     # TypeScript checks and production assets in frontend/dist
 npm run preview   # Local build preview, still needs backend on port 8001
 ```
 
-Browser checks verified real profile/session creation, local memory save and
-retraction, restoration after reload, transcript browsing/search, and index rebuild.
-The fictional transcript was imported through HTTP; file selection/import behavior
-is covered by the component test. The automated browser file chooser timed out,
-so a full native file-picker round trip is not claimed. Mobile (390 px) and wide
-(1440 px) layouts were checked for horizontal overflow. No hosted model was called.
+Chrome checks used the production build with fictional transcripts, local
+embeddings and a local chat model. The 390 px flow imported undated text and
+received a greeting. The 1366 px flow imported a WhatsApp export and received
+a cited answer. A 768 px check exercised reload, retry and missing credentials.
+No hosted model call was made.
 
 ### Import speaker-labelled text without dates
 
-In **Import**, choose **Speaker-labelled text (undated)**. Choose your `.txt` file
+In **Import transcript**, choose **Speaker-labelled text (undated)**. Choose your `.txt` file
 and enter every participant label exactly as it appears, one per line **without
 its trailing colon**. For example, enter `Sara` and `Ali` for this fictional file:
 
@@ -162,7 +168,7 @@ Good idea.
 Only standalone lines matching the configured labels plus `:` begin a message;
 `A checklist:` stays inside Sara's text. Inline `Sara: message` is not this format.
 Matching participant-label lines inside message content are inherently ambiguous;
-review the imported messages before indexing. Empty source messages are retained
+review the imported messages under **Tools → Transcript**. Empty source messages are retained
 and skipped by retrieval/style analysis. File order, raw records, and source lines
 are preserved. Timestamps and raw timestamps are `null`, shown as **Date unknown**.
 No dates or elapsed times are inferred, including in model context.
@@ -180,7 +186,7 @@ under the same Git-ignored directory. Fresh databases need no migration backup.
 
 ### Set up a conversation persona
 
-1. Import a conversation, then open **Persona**. Choose the transcript, **I am**
+1. To change a reviewed persona, open **Tools → Persona**. Choose the transcript, **I am**
    and **Model replies from**. The order matters.
 2. Select **Preview habits** to inspect consecutive replies and examples locally.
    Expand the matches for greetings, comfort, disagreement, language switching
@@ -624,6 +630,7 @@ the parser refuses to overwrite files.
 | GET | `/profiles/{profile_id}/conversations` | List imported conversations |
 | GET | `/profiles/{profile_id}/messages` | Browse or search using `q`, `conversation_id`, `limit`, and `offset` |
 | GET | `/profiles/{profile_id}/conversations/{conversation_id}/export` | Export a conversation as JSON |
+| GET / POST | `/profiles/{profile_id}/preparation` | Check setup and model configuration or start background history preparation |
 | POST | `/profiles/{profile_id}/memories/index` | Build or rebuild the profile's semantic index |
 | GET | `/profiles/{profile_id}/memories/search` | Search by meaning using `q`, `limit`, and `min_score` |
 | POST | `/profiles/{profile_id}/artifacts/generate` | Generate summaries/references, optionally scoped by `conversation_id` |
@@ -708,6 +715,7 @@ Echo/
 │   │   ├── llm.py               # Provider interface, OpenAI adapter, settings
 │   │   ├── mood.py              # Conversation pace, humor and time-based recovery
 │   │   ├── sessions.py          # Persistent turns, live memory, topic/revision handling
+│   │   ├── preparation.py       # Background preparation, progress and retry
 │   │   ├── persona.py           # Paired replies and response habits
 │   │   ├── persona_patterns.py  # Local observations and candidate cues
 │   │   ├── persona_api.py       # Profile-scoped preview and review
@@ -728,7 +736,10 @@ Echo/
 ├── frontend/
 │   ├── src/App.tsx              # Profile selection and creation
 │   ├── src/Workspace.tsx        # Sessions, chat, and source quotes
-│   ├── src/Tools.tsx            # File import, transcript browsing, live memory
+│   ├── src/ChatSetup.tsx        # Guided transcript, speakers and persona review
+│   ├── src/ImportPanel.tsx      # File selection and existing imports
+│   ├── src/Preparation.tsx      # Progress, recovery and model setup
+│   ├── src/Tools.tsx            # Transcript browsing and live memory
 │   ├── src/PersonaPanel.tsx     # Participant selection, preview and review
 │   ├── src/PersonaPatterns.tsx  # Pattern evidence and cue approvals
 │   ├── src/StylePanel.tsx       # Analysis, reviewed settings, local diagnostics
@@ -746,9 +757,8 @@ Echo/
 
 ## Current limits and next steps
 
-- Phases 8 through 12 are complete. Phase 13 will guide users from transcript
-  import through persona review to the first chat.
-  Hosted-model evaluation remains planned.
+- Phases 8 through 13 are complete. Phase 14 will measure response fidelity,
+  grounding and privacy across languages. Hosted-model evaluation remains planned.
 - Reply matching uses adjacent messages, which can misidentify the intended
   recipient in a group. Search may miss paraphrases. See the
   [matching and privacy details](backend/README.md#reply-example-search).
@@ -757,9 +767,10 @@ Echo/
   question without an answer. Validate retrieval on your own examples before RAG.
 - The local model is primarily suitable for English. Urdu, Roman Urdu, and mixed
   language conversations need evaluation and may require a multilingual provider.
-- Indexing is explicit and synchronous. New imports or an embedding-model change
-  require rebuilding; a missing/stale index returns HTTP 409. Model or vector-store
-  failures return 503. SQLite remains the source of truth.
+- Browser setup prepares history in the background. The direct index API is
+  synchronous. A server restart can require rebuilding from the saved import.
+  Historical search returns 409 for a missing or stale index. SQLite remains
+  the source of truth.
 - The web interface reads `.txt` exports and submits transcript text as JSON,
   up to 2,000,000 characters (client file cap: 8 MB). Multipart upload and PDF
   parsing are not implemented.

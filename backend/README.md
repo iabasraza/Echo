@@ -221,7 +221,7 @@ the retrieved text before making historical claims.
   No transcript text is sent to an embedding API. Chroma telemetry is disabled.
 - The model and Chroma client load only when needed. Normal imports, keyword
   search, and health checks work without downloading a model.
-- Index builds are explicit and synchronous. A complete new snapshot is published
+- The direct `/memories/index` endpoint is synchronous. A complete new snapshot is published
   only after all embedding batches are saved. A failed build leaves the previous
   snapshot selected; partial vector data is cleaned up on a best-effort basis.
 - Every rebuild reads the source records again. Adding an import makes the index
@@ -807,19 +807,32 @@ on `127.0.0.1:8001`, then run `npm ci` and `npm run dev` from that directory.
 Open <http://127.0.0.1:5173/>. Vite proxies the existing `/profiles`, `/chat`, and
 `/health` routes; API contracts and server-side credential handling are unchanged.
 
-The interface opens temporary chats by default, supports saved sessions, displays stored
-turns and citation quotes, reads WhatsApp `.txt` exports into the existing JSON
-import endpoint, builds the index explicitly, browses/searches original messages,
-and supports reviewing, retracting, restoring and deleting live memories. A missing key produces a visible error
-and preserves the chat draft. Revision conflicts reload stored turns before retry.
-Saving an explicit memory continues to work without a provider or index.
+The interface opens temporary chats by default. Use **Tools** to search
+transcripts, inspect citations, reopen persona settings and manage explicit
+live memories. Existing sessions remain in the chat menu. A missing key leaves
+the draft intact. See the [frontend guide](../frontend/README.md).
 
-The first frontend checkpoint had 8 mocked-network regression tests and passes the TypeScript/build
-check. The backend suite remains at 146 passing tests. Real local browser checks
-covered sessions, explicit memory, persistence, browsing/search, and indexing;
-no hosted model request was made. The native upload chooser could not be automated;
-file reading/submission is tested in the component suite and imports separately
-through HTTP. See [frontend learning guide](../frontend/README.md).
+### Guided setup and background preparation
+
+API 0.16 adds `GET /profiles/{profile_id}/preparation`. It returns a state
+(`empty`, `pending`, `running`, `failed` or `ready`), completed and total
+chunk counts while running, the enabled persona's target speaker and a
+`model_configured` flag. The flag checks the presence of provider settings
+without exposing a key or making a provider call. It cannot verify credentials.
+
+After importing a file or selecting a saved conversation the browser sends
+`POST /profiles/{profile_id}/preparation`. A 202 response reports the current
+state. Repeated starts reuse an active job or an up-to-date snapshot. The
+browser checks progress once a second during the build. Speaker selection and
+persona preview stay available while the background task runs. The original
+`POST /profiles/{profile_id}/memories/index` still forces a synchronous rebuild.
+
+Progress belongs to the local server process. Reopening the tab rejoins active
+work. Following a process restart, Echo checks the stored source fingerprint,
+embedding model and collection size. A missing or outdated snapshot can be
+rebuilt from SQLite without another upload. Interrupted batches start over.
+An import arriving during the build invalidates the candidate snapshot. Retry
+uses the current profile's imports. Unsaved persona edits stay in the tab only.
 
 ## Tenth checkpoint — style and artifact review in the browser
 

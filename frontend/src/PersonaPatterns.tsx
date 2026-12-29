@@ -84,14 +84,16 @@ export function PatternReview({
   draft,
   locked,
   onChange,
+  compact,
 }: {
+  compact?: boolean;
   pair: Speakers;
   preview: (Observations & { suggestions: Preferences }) | null;
   draft: Preferences & Approvals;
   locked: boolean;
   onChange: (changes: Preferences & Approvals) => void;
 }) {
-  return (
+  const fields = (
     <>
       <h3>Conversation patterns</h3>
       <p className="muted small">
@@ -201,5 +203,28 @@ export function PatternReview({
         <p className="muted small">No personal cues detected.</p>
       )}
     </>
+  );
+  if (!compact) return fields;
+  const choices = (Object.keys(patterns) as Habit[]).flatMap((key) => {
+    const value = draft[key];
+    const names: Record<string, string> = patterns[key].choices;
+    return value ? [names[value]] : [];
+  });
+  if (draft.approved_nickname)
+    choices.push("Nickname · " + draft.approved_nickname);
+  if (draft.approved_familiarity)
+    choices.push("Tone · " + draft.approved_familiarity);
+  return (
+    <details className="pattern-disclosure">
+      <summary>
+        More patterns and personal cues
+        <small>
+          {choices.length
+            ? choices.join(" · ")
+            : "No additional preferences selected"}
+        </small>
+      </summary>
+      <div className="pattern-options">{fields}</div>
+    </details>
   );
 }

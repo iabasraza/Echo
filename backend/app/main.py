@@ -11,6 +11,7 @@ from app.database import Database
 from app.llm import LLMProvider, LLMSettings, OpenAIProvider
 from app.observability import RequestLoggingMiddleware, configure_request_logging
 from app.persona_api import router as persona_router
+from app.preparation import Preparation, router as preparation_router
 from app.retrieval import EmbeddingProvider, RetrievalService
 from app.security import ApiTokenMiddleware, load_api_token
 from app.sessions import router as session_router
@@ -34,6 +35,7 @@ def create_app(
         database.initialize()
         application.state.database = database
         application.state.retrieval = RetrievalService(database, embedder)
+        application.state.preparation = Preparation(application.state.retrieval)
         provider = llm_provider or OpenAIProvider(LLMSettings.load(env_path))
         application.state.chat = ChatService(application.state.retrieval, provider)
         try:
@@ -41,7 +43,7 @@ def create_app(
         finally:
             database.engine.dispose()
 
-    application = FastAPI(title="Echo API", version="0.15.0", lifespan=lifespan)
+    application = FastAPI(title="Echo API", version="0.16.0", lifespan=lifespan)
     application.add_middleware(ApiTokenMiddleware, api_token=resolved_token)
     application.add_middleware(RequestLoggingMiddleware)
     application.include_router(router)
@@ -50,6 +52,7 @@ def create_app(
     application.include_router(session_router)
     application.include_router(style_router)
     application.include_router(persona_router)
+    application.include_router(preparation_router)
 
     @application.exception_handler(Exception)
     async def unexpected_error(request: Request, _error: Exception):

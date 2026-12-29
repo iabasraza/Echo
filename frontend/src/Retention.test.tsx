@@ -17,6 +17,8 @@ const fetchMock = vi.fn(async (path: string, options: RequestInit) => {
   const data = options.body ? JSON.parse(String(options.body)) : {};
   const json = Response.json;
   if (path === "/profiles") return json([{ id: "profile1", name: "Demo" }]);
+  if (path.endsWith("/preparation"))
+    return json({ state: "empty", model_configured: true });
   if (path.includes("/sessions?")) return json(sessions);
   if (path.endsWith("/sessions")) {
     const session = {

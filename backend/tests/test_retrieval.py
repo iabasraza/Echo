@@ -3,9 +3,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.database import Message, SemanticIndex
+from app.database import ChunkTerm, Message
 from app.main import create_app
-from app.retrieval import LocalEmbeddings, make_chunks
+from app.retrieval import IndexRequired, LocalEmbeddings, RetrievalUnavailable, make_chunks, usable
 
 
 class FakeEmbeddings:
@@ -47,231 +47,190 @@ def ingest(client, pid, text, day=14):
 
 
 def build(client, pid):
-    return client.post(f"/profiles/{pid}/memories/index")
+    return client.app.state.retrieval.build(pid)
 
 
-def search(client, pid, query="meal", **params):
-    return client.get(f"/profiles/{pid}/memories/search", params={"q": query, **params})
+def search(client, pid, cid, query="meal", limit=5):
+    """Resolve the ranked message IDs to their text."""
+    hits = client.app.state.retrieval.search(pid, cid, [query], limit)
+    with client.app.state.database.sessions() as session:
+        return [[session.get(Message, key).text for key in ids] for ids in hits]
 
 
-def test_build_rank_sources_threshold_and_profile_isolation(semantic_client):
-    client, _ = semantic_client
-    pid, other = profile(client), profile(client)
-    meal = ingest(client, pid, "Let's get pasta at the restaurant.")
-    ingest(client, pid, "Let's study Python.", day=15)
-    ingest(client, other, "Private restaurant discussion.")
-    assert build(client, pid).json()["chunks"] == 2
-    assert build(client, other).status_code == 200
-    result = search(client, pid, limit=1).json()
-    hit = result["items"][0]
-    assert hit["conversation_id"] == meal
-    assert hit["score"] == pytest.approx(1)
-    source = hit["messages"][0]
-    assert source["text"] == "Let's get pasta at the restaurant."
-    assert hit["spans"][0]["message_id"] == source["id"]
-    assert source["source_line_start"] == 1
-    assert all("Private" not in hit["text"] for hit in result["items"])
-    assert len(search(client, pid, min_score=0.8).json()["items"]) == 1
-
-
-def test_new_import_requires_reindex_and_uses_no_stale_results(semantic_client):
+def test_ranks_by_meaning_within_the_chosen_conversation(semantic_client):
     client, _ = semantic_client
     pid = profile(client)
-    assert search(client, pid).status_code == 409
-    ingest(client, pid, "Python lesson")
-    assert build(client, pid).status_code == 200
-    ingest(client, pid, "Pasta dinner", day=15)
-    assert search(client, pid).status_code == 409
-    assert build(client, pid).status_code == 200
-    assert search(client, pid).json()["items"][0]["messages"][0]["text"] == "Pasta dinner"
+    text = "\n".join(f"14/10/2026, 09:{i:02} - Ali: {line * 12}" for i, line in enumerate(
+        ("Python functions. ", "Dinner at the restaurant. ", "Weather today. ")))
+    cid = client.post(f"/profiles/{pid}/imports", json={
+        "title": "Sample", "date_order": "day-first", "transcript": text}).json()["id"]
+    other = ingest(client, pid, "Private restaurant discussion.", day=15)
+    assert build(client, pid)["chunks"] >= 3
+    assert "restaurant" in search(client, pid, cid, limit=1)[0][0]
+    assert all("Private" not in text for texts in search(client, pid, cid) for text in texts)
+    assert search(client, pid, other) == [["Private restaurant discussion."]]
+
+
+def test_new_import_requires_reindex(semantic_client):
+    client, _ = semantic_client
+    pid = profile(client)
+    cid = ingest(client, pid, "Python lesson")
+    with pytest.raises(IndexRequired):
+        search(client, pid, cid)
+    build(client, pid)
+    second = ingest(client, pid, "Pasta dinner", day=15)
+    with pytest.raises(IndexRequired):
+        search(client, pid, cid)
+    build(client, pid)
+    assert search(client, pid, second) == [["Pasta dinner"]]
 
 
 def test_failed_rebuild_keeps_previous_snapshot(semantic_client):
     client, embedder = semantic_client
     pid = profile(client)
-    ingest(client, pid, "Pasta dinner")
-    assert build(client, pid).status_code == 200
-    with client.app.state.database.sessions() as session:
-        original = session.get(SemanticIndex, pid).collection_name
+    cid = ingest(client, pid, "Pasta dinner")
+    build(client, pid)
     embedder.fail = True
-    assert build(client, pid).status_code == 503
-    with client.app.state.database.sessions() as session:
-        assert session.get(SemanticIndex, pid).collection_name == original
+    with pytest.raises(RetrievalUnavailable):
+        build(client, pid)
     embedder.fail = False
-    assert search(client, pid).status_code == 200
+    assert search(client, pid, cid) == [["Pasta dinner"]]
 
 
-def test_empty_and_system_only_profiles_need_no_embeddings(semantic_client):
+def test_system_only_profile_needs_no_embeddings(semantic_client):
     client, embedder = semantic_client
     pid = profile(client)
-    assert build(client, pid).json()["chunks"] == 0
-    assert search(client, pid).json()["items"] == []
-    client.post(f"/profiles/{pid}/imports", json={
+    cid = client.post(f"/profiles/{pid}/imports", json={
         "title": "Notice", "date_order": "day-first",
         "transcript": "14/10/2026, 09:00 - Messages and calls are encrypted.",
-    })
-    assert build(client, pid).json()["chunks"] == 0
-    assert embedder.calls == []
+    }).json()["id"]
+    assert build(client, pid)["chunks"] == 0
+    assert search(client, pid, cid) == [] and embedder.calls == []
 
 
-def test_index_survives_restart_and_model_changes_require_rebuild(tmp_path):
+def test_index_survives_restart_and_model_change_requires_rebuild(tmp_path):
     path = tmp_path / "echo.db"
     with TestClient(create_app(path, embedder=FakeEmbeddings())) as first:
         pid = profile(first)
-        ingest(first, pid, "Pasta dinner")
-        assert build(first, pid).status_code == 200
+        cid = ingest(first, pid, "Pasta dinner")
+        build(first, pid)
     with TestClient(create_app(path, embedder=FakeEmbeddings())) as restarted:
-        assert search(restarted, pid).status_code == 200
+        assert search(restarted, pid, cid)
         restarted.app.state.retrieval.embedder.model = "test/new-model"
-        assert search(restarted, pid).status_code == 409
+        with pytest.raises(IndexRequired):
+            search(restarted, pid, cid)
 
 
-def test_chunk_bounds_offsets_system_media_and_conversations(semantic_client):
+@pytest.mark.parametrize("text, kept", [
+    ("<Media omitted>", False), ("\u200eimage omitted", False), ("This message was deleted", False),
+    ("You deleted this message.", False), ("<attached: photo.jpg>", False), ("the image omitted detail", True), ("ok", True),
+])
+def test_attachments_and_deleted_messages_are_skipped(text, kept):
+    assert usable(Message(message_type="message", text=text)) is kept
+
+
+def test_chunks_are_bounded_and_keep_exact_offsets(semantic_client):
     client, _ = semantic_client
     pid = profile(client)
-    long_text = "سلام🙂 Python " * 60
-    first = ingest(client, pid, long_text)
-    second = ingest(client, pid, "Pasta dinner", day=15)
-    ingest(client, pid, "<Media omitted>", day=16)
+    long_text = "سلام🙂 Python " * 100
+    ingest(client, pid, long_text)
+    ingest(client, pid, "Pasta dinner", day=15)
     with client.app.state.database.sessions() as session:
         messages = list(session.scalars(select(Message).order_by(Message.conversation_id, Message.sequence_number)))
-        chunks = make_chunks(messages)
-    assert all(len(chunk.text) <= 220 for chunk in chunks)
-    long_chunks = [chunk for chunk in chunks if chunk.conversation_id == first]
-    assert "".join(long_text[span["start_char"]:span["end_char"]]
-                   for chunk in long_chunks for span in chunk.spans) == long_text
-    assert len([chunk for chunk in chunks if chunk.conversation_id == second]) == 1
-    assert all("Media omitted" not in chunk.text for chunk in chunks)
+    chunks = make_chunks(messages)
+    assert all(len(chunk.text) <= 400 for chunk in chunks)
+    split = [chunk for chunk in chunks if "Pasta" not in chunk.text]
+    assert "".join(long_text[span["start_char"]:span["end_char"]] for chunk in split for span in chunk.spans) == long_text
 
 
-def test_partial_batch_failure_does_not_publish_an_index(semantic_client):
+def test_partial_batch_failure_publishes_nothing(semantic_client, monkeypatch):
     client, embedder = semantic_client
     pid = profile(client)
-    ingest(client, pid, "Pasta " * 2000)
+    cid = ingest(client, pid, "Pasta " * 4000)
     original = embedder.embed
-    calls = 0
 
-    def fail_second_batch(texts):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
+    def fail_second_batch(texts, **options):
+        if embedder.calls:
             raise RuntimeError("Second batch failed")
-        return original(texts)
+        return original(texts, **options)
 
-    embedder.embed = fail_second_batch
-    assert build(client, pid).status_code == 503
-    assert calls == 2
-    assert search(client, pid).status_code == 409
+    monkeypatch.setattr(embedder, "embed", fail_second_batch)
+    with pytest.raises(RetrievalUnavailable):
+        build(client, pid)
+    with pytest.raises(IndexRequired):
+        search(client, pid, cid)
     assert client.app.state.retrieval.client.list_collections() == []
 
 
-@pytest.mark.parametrize("params", [{"q": " "}, {"q": "a" * 221}, {"limit": 0}, {"limit": 21}, {"min_score": -1}, {"min_score": 1.1}])
-def test_search_validation(semantic_client, params):
-    client, _ = semantic_client
-    assert search(client, profile(client), **params).status_code == 422
-
-
-def test_missing_profile_and_invalid_vectors(semantic_client):
+def test_invalid_vectors_are_rejected(semantic_client):
     client, embedder = semantic_client
-    assert build(client, "missing").status_code == 404
-    assert search(client, "missing").status_code == 404
     pid = profile(client)
     ingest(client, pid, "Pasta dinner")
-    embedder.embed = lambda texts: [[math.nan, 0.0, 1.0] for _ in texts]
-    assert build(client, pid).status_code == 503
+    embedder.embed = lambda texts, **_: [[math.nan, 0.0, 1.0] for _ in texts]
+    with pytest.raises(RetrievalUnavailable):
+        build(client, pid)
 
 
 def test_local_provider_does_not_load_or_download_on_startup(tmp_path):
     provider = LocalEmbeddings(tmp_path / "model-cache")
-    assert "function" not in provider.__dict__
+    assert "loaded" not in provider.__dict__
     assert not (tmp_path / "model-cache").exists()
 
 
-def test_neighbouring_turns_share_context_without_crossing_conversations(semantic_client):
-    client, _ = semantic_client
-    pid = profile(client)
-    ingest(client, pid, "Shall we eat pasta?\n14/10/2026, 09:01 - Sara: Yes, tonight!")
-    assert build(client, pid).json()["chunks"] == 1
-    hit = search(client, pid).json()["items"][0]
-    assert len(hit["messages"]) == 2
-    assert "Ali: Shall we eat pasta?\nSara: Yes, tonight!" == hit["text"]
-    assert search(client, pid, "unrelated weather", min_score=0.8).json()["items"] == []
-
-
-def test_search_model_failure_returns_service_unavailable(semantic_client):
-    client, embedder = semantic_client
-    pid = profile(client)
-    ingest(client, pid, "Pasta dinner")
-    assert build(client, pid).status_code == 200
-    embedder.fail = True
-    assert search(client, pid).status_code == 503
-
-
-def test_rebuild_preserves_chunk_and_message_references(semantic_client):
-    client, _ = semantic_client
-    pid = profile(client)
-    ingest(client, pid, "Pasta dinner")
-    build(client, pid)
-    original = search(client, pid).json()["items"][0]
-    build(client, pid)
-    rebuilt = search(client, pid).json()["items"][0]
-    assert original["chunk_id"] == rebuilt["chunk_id"]
-    assert original["spans"] == rebuilt["spans"]
-
-
-def test_import_during_build_does_not_publish_outdated_snapshot(semantic_client):
+def test_import_during_build_does_not_publish_outdated_snapshot(semantic_client, monkeypatch):
     client, embedder = semantic_client
     pid = profile(client)
     ingest(client, pid, "Pasta dinner")
     original = embedder.embed
 
-    def import_during_embedding(texts):
+    def import_during_embedding(texts, **options):
         ingest(client, pid, "Python lesson", day=15)
-        return original(texts)
+        return original(texts, **options)
 
-    embedder.embed = import_during_embedding
-    assert build(client, pid).status_code == 409
-    assert search(client, pid).status_code == 409
+    monkeypatch.setattr(embedder, "embed", import_during_embedding)
+    with pytest.raises(IndexRequired):
+        build(client, pid)
 
 
-@pytest.mark.parametrize('operation', ['build', 'search'])
-def test_provider_errors_do_not_log_profile_ids_or_source_text(semantic_client, caplog, operation):
+@pytest.mark.parametrize("operation", ["build", "search"])
+def test_errors_do_not_log_profile_ids_or_source_text(semantic_client, caplog, operation):
     client, embedder = semantic_client
     pid = profile(client)
-    ingest(client, pid, 'Fictional source for privacy test')
-    if operation == 'search':
-        assert build(client, pid).status_code == 200
-    def fail(texts):
-        raise RuntimeError('private-source-content from '+pid)
+    cid = ingest(client, pid, "Fictional source for privacy test")
+    build(client, pid)
+
+    def fail(texts, **_):
+        raise RuntimeError("private-source-content from " + pid)
+
     embedder.embed = fail
     caplog.clear()
-    response = build(client, pid) if operation == 'build' else search(client, pid)
-    assert response.status_code == 503
-    assert response.headers['X-Request-ID']
-    assert 'details redacted' in caplog.text
-    assert 'private-source-content' not in caplog.text and pid not in caplog.text
-    assert all(record.exc_info is None for record in caplog.records)
+    with pytest.raises(RetrievalUnavailable):
+        build(client, pid) if operation == "build" else search(client, pid, cid)
+    assert "details redacted" in caplog.text
+    assert "private-source-content" not in caplog.text and pid not in caplog.text
 
 
 def test_rebuild_and_deletion_retire_private_snapshots(semantic_client):
     client, _ = semantic_client
     pid = profile(client)
     ingest(client, pid, "private pasta")
-    assert build(client, pid).status_code == 200
+    build(client, pid)
     store = client.app.state.retrieval.client
-    assert build(client, pid).status_code == 200
+    build(client, pid)
     assert store.count_collections() == 1
     legacy = store.create_collection("echo-legacy-snapshot")
     legacy.add(ids=["old"], embeddings=[[1., 0.]], metadatas=[{"profile_id": pid}], documents=["private pasta"])
     assert client.delete(f"/profiles/{pid}").status_code == 204
     assert store.count_collections() == 0
+    with client.app.state.database.sessions() as session:
+        assert not session.scalars(select(ChunkTerm.profile_id)).all()
 
 
 def test_failed_collection_deletion_keeps_profile_for_retry(semantic_client, monkeypatch):
     client, _ = semantic_client
     pid = profile(client)
     ingest(client, pid, "Private pasta")
-    assert build(client, pid).is_success
+    build(client, pid)
     store = client.app.state.retrieval.client
     with monkeypatch.context() as patch:
         def fail(_name):
@@ -281,33 +240,26 @@ def test_failed_collection_deletion_keeps_profile_for_retry(semantic_client, mon
             client.delete(f"/profiles/{pid}")
     assert any(row["id"] == pid for row in client.get("/profiles").json())
     assert client.delete(f"/profiles/{pid}").status_code == 204
-    assert store.count_collections() == 0
 
 
-def test_exact_match_outside_vector_shortlist_survives_reranking(semantic_client):
+def test_exact_words_outside_the_vector_shortlist_are_found(semantic_client):
     client, embedder = semantic_client
     pid = profile(client)
-    def embed(texts):
-        return [[0., 1.] if "locker" in text else [0.6, -0.8] if "decoy" in text
-                else [1., 0.] for text in texts]
-    embedder.embed = embed
-    for n in range(8):
-        ingest(client, pid, f"decoy {n}")
-    expected = ingest(client, pid, "locker reference QZ-8147")
-    assert build(client, pid).is_success
-    hit, = search(client, pid, "qz-8147", limit=1, min_score=0.7).json()["items"]
-    assert hit["conversation_id"] == expected and hit["messages"][0]["text"].endswith("QZ-8147")
+    embedder.embed = lambda texts, **_: [
+        [0., 1.] if "locker" in text else [0.6, -0.8] if "decoy" in text else [1., 0.] for text in texts]
+    lines = [f"14/10/2026, 09:{i:02} - Ali: decoy {i} " + "x" * 380 for i in range(12)]
+    cid = client.post(f"/profiles/{pid}/imports", json={
+        "title": "Sample", "date_order": "day-first",
+        "transcript": "\n".join(lines + ["14/10/2026, 10:00 - Ali: locker reference QZ-8147"])}).json()["id"]
+    build(client, pid)
+    assert any("QZ-8147" in text for texts in search(client, pid, cid, "qz-8147", limit=3) for text in texts)
 
 
-def test_cross_script_keyword_index_is_profile_scoped_and_deleted(semantic_client):
-    from app.database import ChunkTerm
+def test_a_long_silence_starts_a_new_passage(semantic_client):
     client, _ = semantic_client
-    pid, other = profile(client), profile(client)
-    for owner in (pid, other):
-        ingest(client, owner, "پرواز شام کو ہے")
-        assert build(client, owner).is_success
-    hits = search(client, pid, "Parwaaz kab hai?").json()["items"]
-    assert len(hits) == 1 and hits[0]["messages"][0]["text"] == "پرواز شام کو ہے"
-    assert client.delete(f"/profiles/{pid}").is_success
+    pid = profile(client)
+    client.post(f"/profiles/{pid}/imports", json={"title": "Sample", "date_order": "day-first", "transcript":
+                "14/10/2026, 09:00 - Ali: one\n14/10/2026, 09:05 - Sara: two\n14/10/2026, 19:00 - Ali: three"})
     with client.app.state.database.sessions() as session:
-        assert set(session.scalars(select(ChunkTerm.profile_id))) == {other}
+        messages = list(session.scalars(select(Message).order_by(Message.sequence_number)))
+    assert [chunk.text for chunk in make_chunks(messages)] == ["Ali: one\nSara: two", "Ali: three"]

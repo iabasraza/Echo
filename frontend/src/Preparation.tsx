@@ -26,6 +26,11 @@ export function usePreparation(base: string) {
           controller.signal,
         );
         if (controller.signal.aborted) return;
+        if (result.state === "pending") {
+          // Imported history always needs preparing, so don't make anyone ask.
+          void check("POST");
+          return;
+        }
         setStatus(result);
         if (result.state === "running") {
           timer = window.setTimeout(() => check("GET"), 1000);
@@ -54,8 +59,6 @@ export function usePreparation(base: string) {
     status,
     error,
     refresh,
-    cancelling: request.method === "DELETE",
-    cancel: () => setRequest({ method: "DELETE" }),
   };
 }
 
@@ -63,10 +66,8 @@ export type Preparation = ReturnType<typeof usePreparation>;
 
 export function PreparationNotice({
   preparation,
-  showReady = false,
 }: {
   preparation: Preparation;
-  showReady?: boolean;
 }) {
   const { status, error, refresh } = preparation;
   if (error)
@@ -78,11 +79,8 @@ export function PreparationNotice({
         </button>
       </div>
     );
-  if (!status || status.state === "empty") return null;
-  if (status.state === "ready")
-    return showReady ? (
-      <p className="prep-note">✓ History ready for chat</p>
-    ) : null;
+  if (!status || status.state === "empty" || status.state === "ready")
+    return null;
   if (status.state === "running") {
     const percent = status.total
       ? Math.floor((100 * status.completed) / status.total)
@@ -96,29 +94,17 @@ export function PreparationNotice({
         </span>
         <progress aria-label="History preparation" max="100" value={percent} />
         {percent !== undefined && <span>{percent}%</span>}
-        {percent !== 100 && (
-          <button
-            type="button"
-            className="secondary"
-            onClick={preparation.cancel}
-            disabled={preparation.cancelling}
-          >
-            {preparation.cancelling ? "Cancelling…" : "Cancel preparation"}
-          </button>
-        )}
       </div>
     );
   }
-  const failed = status.state === "failed";
   return (
-    <div className={failed ? "prep-note warning" : "prep-note"}>
+    <div className="prep-note warning">
       <span>
-        {failed
-          ? "Preparation stopped. Your imports are safe. Check your connection and free disk space, then retry."
-          : "Finish preparing your imported history for chat. No need to upload it again."}
+        Preparation stopped. Your chats are safe. Check your connection and free
+        disk space, then retry.
       </span>
       <button className="secondary" onClick={() => refresh(true)}>
-        {failed ? "Retry preparation" : "Resume preparation"}
+        Retry preparation
       </button>
     </div>
   );
@@ -128,11 +114,12 @@ export function ModelNotice({ preparation }: { preparation: Preparation }) {
   if (preparation.status?.model_configured !== false) return null;
   return (
     <details className="model-help">
-      <summary>AI replies need a model key · How to connect</summary>
+      <summary>Replies need an AI model · How to connect</summary>
       <p>
-        Set <code>OPENAI_API_KEY</code> and <code>LLM_MODEL</code> in{" "}
-        <code>backend/.env</code> and restart the backend. Keep the key out of
-        chat. You can still import, review and search locally.
+        In <code>backend/.env</code>, set <code>LLM_MODEL</code> with either{" "}
+        <code>OPENAI_API_KEY</code>, or <code>LLM_BASE_URL</code> and{" "}
+        <code>LLM_PROVIDER=openai_compatible</code> for a model on this
+        computer. Then restart the backend.
       </p>
       <button className="secondary" onClick={() => preparation.refresh()}>
         Recheck settings

@@ -6,20 +6,18 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import bindparam, delete, select, text
 
 from app.database import (
     ChatSession,
     ChatTurn,
+    ChunkTerm,
     Conversation,
     Database,
-    DerivedArtifact,
-    LiveMemory,
     Message,
+    Participants,
     Profile,
-    ProfileStyle,
     SemanticIndex,
-    TurnStyle,
 )
 from app.retrieval import RetrievalService
 
@@ -48,8 +46,42 @@ def backup_database(source_path: Path, destination_path: Path) -> Path:
     return destination
 
 
+# Tables from earlier versions stay in existing databases. Clear their rows as
+# well, so deleting a chat or profile leaves nothing private behind.
+OLD_SESSION_ROWS = {
+    "live_memories": "session_id IN :ids",
+    "turn_styles": "turn_id IN (SELECT id FROM chat_turns WHERE session_id IN :ids)",
+    "turn_personas": "turn_id IN (SELECT id FROM chat_turns WHERE session_id IN :ids)",
+    "turn_contexts": "turn_id IN (SELECT id FROM chat_turns WHERE session_id IN :ids)",
+    "turn_examples": "turn_id IN (SELECT id FROM chat_turns WHERE session_id IN :ids)",
+    "session_moods": "session_id IN :ids",
+}
+OLD_PROFILE_ROWS = {
+    "live_memories": "profile_id IN :ids",
+    "privacy_boundaries": "profile_id IN :ids",
+    "profile_styles": "profile_id IN :ids",
+    "example_sharing": "profile_id IN :ids",
+    "profile_personas": "profile_id IN :ids",
+    "derived_artifacts": "conversation_id IN (SELECT id FROM conversations WHERE profile_id IN :ids)",
+}
+
+
+def delete_old_rows(session, rules: dict[str, str], ids: list[str]) -> None:
+    existing = set(session.scalars(text("SELECT name FROM sqlite_master WHERE type = 'table'")))
+    for table, condition in rules.items():
+        if table in existing:
+            session.execute(text(f"DELETE FROM {table} WHERE {condition}").bindparams(
+                bindparam("ids", expanding=True)), {"ids": ids})
+
+
+def delete_sessions(session, ids: list[str]) -> None:
+    delete_old_rows(session, OLD_SESSION_ROWS, ids)
+    session.execute(delete(ChatTurn).where(ChatTurn.session_id.in_(ids)))
+    session.execute(delete(ChatSession).where(ChatSession.id.in_(ids)))
+
+
 def delete_profile_data(database: Database, retrieval: RetrievalService, profile_id: str) -> bool:
-    """Delete a profile and all derived/live records. Returns False if missing."""
+    """Delete a profile and everything stored for it. Returns False if missing."""
     with retrieval.build_lock, database.sessions.begin() as session:
         profile = session.get(Profile, profile_id)
         if profile is None:
@@ -59,19 +91,13 @@ def delete_profile_data(database: Database, retrieval: RetrievalService, profile
         index = session.get(SemanticIndex, profile_id)
         retrieval.remove_collections(profile_id, current=index.collection_name if index else None)
 
-        session_ids = select(ChatSession.id).where(ChatSession.profile_id == profile_id)
-        turn_ids = select(ChatTurn.id).where(ChatTurn.session_id.in_(session_ids))
+        delete_sessions(session, list(session.scalars(select(ChatSession.id).where(ChatSession.profile_id == profile_id))))
+        delete_old_rows(session, OLD_PROFILE_ROWS, [profile_id])
         conversation_ids = select(Conversation.id).where(Conversation.profile_id == profile_id)
-
-        session.execute(delete(TurnStyle).where(TurnStyle.turn_id.in_(turn_ids)))
-        session.execute(delete(LiveMemory).where(LiveMemory.session_id.in_(session_ids)))
-        session.execute(delete(ChatTurn).where(ChatTurn.session_id.in_(session_ids)))
-        session.execute(delete(ChatSession).where(ChatSession.profile_id == profile_id))
-        session.execute(delete(ProfileStyle).where(ProfileStyle.profile_id == profile_id))
-        session.execute(delete(DerivedArtifact).where(DerivedArtifact.conversation_id.in_(conversation_ids)))
+        for table in (Participants, ChunkTerm, SemanticIndex):
+            session.execute(delete(table).where(table.profile_id == profile_id))
         session.execute(delete(Message).where(Message.conversation_id.in_(conversation_ids)))
         session.execute(delete(Conversation).where(Conversation.profile_id == profile_id))
-        session.execute(delete(SemanticIndex).where(SemanticIndex.profile_id == profile_id))
         session.delete(profile)
 
     return True

@@ -88,8 +88,6 @@ class RequestLimits:
             ("POST", "/chat"): 60,
             ("POST", "/profiles/{profile_id}/imports"): 30,
             ("POST", "/profiles/{profile_id}/preparation"): 30,
-            ("POST", "/profiles/{profile_id}/memories/index"): 12,
-            ("GET", "/profiles/{profile_id}/memories/search"): 120,
         }
         self.windows = {key: deque() for key in self.limits}
 

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.llm import LLMSettings, OpenAIProvider
 from app.main import create_app
-from test_retrieval import FakeEmbeddings, ingest, profile, search, semantic_client
+from test_retrieval import FakeEmbeddings, ingest, profile, semantic_client
 
 
 def test_restart_reuses_snapshot_and_preserves_unprepared_import(tmp_path):
@@ -32,7 +32,6 @@ def test_restart_reuses_snapshot_and_preserves_unprepared_import(tmp_path):
     with TestClient(app()) as c:
         assert c.post(url).json()["state"] == "ready"
         assert len(embedder.calls) == 1
-        assert search(c, pid).json()["items"]
         assert len(c.get(f"/profiles/{pid}/conversations").json()) == 1
         ingest(c, pid, "Python lesson")
         assert c.get(url).json()["state"] == "pending"
@@ -43,10 +42,9 @@ def test_restart_reuses_snapshot_and_preserves_unprepared_import(tmp_path):
         embedder.fail = False
         c.post(url).raise_for_status()
         assert c.get(url).json()["state"] == "ready"
-        assert search(c, pid, "Python").json()["items"]
 
 
-def test_setup_tracks_real_progress_without_blocking_speaker_review(semantic_client, monkeypatch):
+def test_setup_tracks_real_progress_without_blocking_the_choice_of_people(semantic_client, monkeypatch):
     c, embedder = semantic_client
     pid, other = profile(c), profile(c)
     url = f"/profiles/{pid}/preparation"
@@ -56,7 +54,7 @@ def test_setup_tracks_real_progress_without_blocking_speaker_review(semantic_cli
     embed = embedder.embed
     entered, release = Event(), Event()
 
-    def pause(texts):
+    def pause(texts, **_):
         if embedder.calls:
             entered.set()
             assert release.wait(10)
@@ -71,10 +69,8 @@ def test_setup_tracks_real_progress_without_blocking_speaker_review(semantic_cli
             assert state["state"] == "running" and state["completed"] == 1 and state["total"] == 2
             assert c.post(url).json() == state
             assert c.get(f"/profiles/{other}/preparation").json()["state"] == "empty"
-            persona = f"/profiles/{pid}/persona"
             pair = {"conversation_id": cid, "user_speaker": "Ali", "target_speaker": "Sara"}
-            draft = c.post(persona + "/preview", json=pair).raise_for_status().json()
-            c.put(persona, json={**pair, "enabled": True, "revision": 0, "habits": draft["suggestions"]}).raise_for_status()
+            c.put(f"/profiles/{pid}/people", json=pair).raise_for_status()
             assert c.get(url).json()["target_speaker"] == "Sara"
             assert c.get(f"/profiles/{other}/preparation").json()["target_speaker"] is None
         finally:
@@ -91,14 +87,13 @@ def test_concurrent_import_rejects_stale_preparation(semantic_client, monkeypatc
     ingest(c, pid, "First")
     embed = embedder.embed
 
-    def change(texts):
+    def change(texts, **_):
         ingest(c, pid, "Second")
         return embed(texts)
 
     monkeypatch.setattr(embedder, "embed", change)
     c.post(url).raise_for_status()
     assert c.get(url).json()["state"] == "failed"
-    assert search(c, pid).status_code == 409
     monkeypatch.setattr(embedder, "embed", embed)
     c.post(url).raise_for_status()
     assert c.get(url).json()["state"] == "ready"

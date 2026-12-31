@@ -61,15 +61,60 @@ def test_invalid_and_incomplete_model_output_is_rejected(payload):
 
 
 def test_dotenv_loading_uses_process_precedence_without_mutating_environment(tmp_path, monkeypatch):
-    for name in ["OPENAI_API_KEY", "LLM_MODEL", "LLM_PROVIDER", "LLM_TIMEOUT_SECONDS", "LLM_MAX_OUTPUT_TOKENS"]:
+    for name in ["OPENAI_API_KEY", "LLM_MODEL", "LLM_PROVIDER", "LLM_BASE_URL", "LLM_TIMEOUT_SECONDS", "LLM_MAX_OUTPUT_TOKENS"]:
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / ".env"
-    path.write_text('OPENAI_API_KEY="fictional-local-key"\nLLM_MODEL=local-model\nLLM_TIMEOUT_SECONDS=12\n')
+    path.write_text(
+        'OPENAI_API_KEY="fictional-local-key"\n'
+        "LLM_PROVIDER=openai_compatible\n"
+        "LLM_BASE_URL=http://127.0.0.1:8080/v1\n"
+        "LLM_MODEL=local-model\n"
+        "LLM_TIMEOUT_SECONDS=12\n"
+    )
     monkeypatch.setenv("LLM_MODEL", "process-model")
     settings = LLMSettings.load(path)
+    assert settings.provider == "openai_compatible"
+    assert settings.base_url == "http://127.0.0.1:8080/v1"
     assert settings.model == "process-model"
     assert settings.timeout_seconds == 12
     assert settings.api_key.get_secret_value() == "fictional-local-key"
     assert "fictional-local-key" not in repr(settings)
     import os
     assert "OPENAI_API_KEY" not in os.environ
+
+
+def test_openai_compatible_provider_posts_chat_completions_without_key():
+    seen = {}
+
+    def handler(request):
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        content = json.dumps({
+            "answer": "Not enough evidence.", "insufficient_evidence": True,
+            "citations": [], "live_citations": [], "follow_up_question": None,
+        })
+        return httpx.Response(200, json={
+            "choices": [{"message": {"role": "assistant", "content": f"```json\n{content}\n```"}, "finish_reason": "stop"}],
+        })
+
+    settings = LLMSettings(provider="openai_compatible", base_url="http://127.0.0.1:8080/v1/", model="local-model")
+    client = OpenAIProvider(settings, transport=httpx.MockTransport(handler), sleep=lambda _: None)
+    assert client.is_configured()
+    result = client.generate("instructions", "context")
+    assert result.insufficient_evidence
+    assert seen["url"] == "http://127.0.0.1:8080/v1/chat/completions"
+    assert seen["auth"] is None
+    assert seen["body"]["model"] == "local-model"
+    assert seen["body"]["temperature"] == 0
+    assert seen["body"]["messages"][0]["role"] == "system"
+    assert "Return only valid JSON matching" in seen["body"]["messages"][0]["content"]
+
+
+def test_openai_compatible_provider_requires_base_url_and_model():
+    client = OpenAIProvider(LLMSettings(provider="openai_compatible", model="local-model"))
+    assert not client.is_configured()
+    with pytest.raises(LLMError) as raised:
+        client.generate("instructions", "context")
+    assert raised.value.status_code == 503
+

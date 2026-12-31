@@ -1,5 +1,7 @@
 """Provider boundary for structured replies; no credentials or transcripts in logs."""
 
+import json
+import re
 import time
 from pathlib import Path
 from typing import Literal, Protocol
@@ -74,10 +76,11 @@ class ModelRefused(RuntimeError):
 
 
 class LLMSettings(BaseModel):
-    provider: Literal["openai"] = "openai"
+    provider: Literal["openai", "openai_compatible"] = "openai"
     api_key: SecretStr = SecretStr("")
+    base_url: str = ""
     model: str = ""
-    timeout_seconds: float = Field(default=20, ge=1, le=60)
+    timeout_seconds: float = Field(default=20, ge=1, le=180)
     max_output_tokens: int = Field(default=1600, ge=256, le=4096)
 
     @classmethod
@@ -91,7 +94,8 @@ class LLMSettings(BaseModel):
 
         return cls(
             provider=value("LLM_PROVIDER", "openai"), api_key=value("OPENAI_API_KEY", ""),
-            model=value("LLM_MODEL", ""), timeout_seconds=value("LLM_TIMEOUT_SECONDS", 20),
+            base_url=value("LLM_BASE_URL", ""), model=value("LLM_MODEL", ""),
+            timeout_seconds=value("LLM_TIMEOUT_SECONDS", 20),
             max_output_tokens=value("LLM_MAX_OUTPUT_TOKENS", 1600),
         )
 
@@ -103,6 +107,13 @@ class OpenAIProvider:
         self.transport = transport
         self.sleep = sleep
 
+    def is_configured(self) -> bool:
+        if not self.model.strip():
+            return False
+        if self.settings.provider == "openai_compatible":
+            return bool(self.settings.base_url.strip())
+        return bool(self.settings.api_key.get_secret_value().strip())
+
     def plan(self, instructions: str, context: str) -> TurnPlan:
         return self._request(instructions, context, TurnPlan, "echo_turn_plan")
 
@@ -113,7 +124,9 @@ class OpenAIProvider:
         return self._request(instructions, context, SupportVerdict, "echo_support_verdict")
 
     def _request(self, instructions, context, response_type, schema_name):
-        if not self.settings.api_key.get_secret_value() or not self.model.strip():
+        if self.settings.provider == "openai_compatible":
+            return self._request_chat_completions(instructions, context, response_type)
+        if not self.is_configured():
             raise LLMError(503, "Configure OPENAI_API_KEY and LLM_MODEL in backend/.env, then restart the server.")
         body = {
             "model": self.model, "instructions": instructions,
@@ -124,15 +137,63 @@ class OpenAIProvider:
                 "schema": response_type.model_json_schema(),
             }},
         }
+        headers = {"Authorization": "Bearer " + self.settings.api_key.get_secret_value()}
+        payload = self._post("https://api.openai.com/v1/responses", body, headers)
+        try:
+            if payload.get("status") != "completed":
+                raise ValueError("Incomplete model response")
+            texts = []
+            for item in payload.get("output", []):
+                if item.get("type") != "message":
+                    continue
+                for content in item.get("content", []):
+                    if content.get("type") == "refusal":
+                        raise ModelRefused()
+                    if content.get("type") == "output_text":
+                        texts.append(content["text"])
+            return response_type.model_validate_json("".join(texts))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            exception = InvalidDraft if response_type is ModelAnswer else LLMError
+            raise exception(502, "The model returned an incomplete or invalid structured reply.") from error
+
+    def _request_chat_completions(self, instructions, context, response_type):
+        if not self.is_configured():
+            raise LLMError(503, "Configure LLM_BASE_URL and LLM_MODEL in backend/.env, then restart the server.")
+        schema = json.dumps(response_type.model_json_schema())
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": f"{instructions}\nReturn only valid JSON matching {schema}"},
+                {"role": "user", "content": context},
+            ],
+            "temperature": 0,
+            "max_tokens": self.settings.max_output_tokens,
+        }
+        headers = {}
+        if key := self.settings.api_key.get_secret_value().strip():
+            headers["Authorization"] = "Bearer " + key
+        url = self.settings.base_url.strip().rstrip("/") + "/chat/completions"
+        payload = self._post(url, body, headers)
+        try:
+            choice = payload["choices"][0]
+            if choice.get("finish_reason") == "content_filter":
+                raise ModelRefused()
+            content = choice["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Empty model response")
+            content = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content.strip())
+            return response_type.model_validate_json(content)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+            exception = InvalidDraft if response_type is ModelAnswer else LLMError
+            raise exception(502, "The model returned an incomplete or invalid structured reply.") from error
+
+    def _post(self, url, body, headers):
         with httpx.Client(timeout=self.settings.timeout_seconds, transport=self.transport, trust_env=False) as client:
             for attempt in range(2):
                 if attempt and (stats := work.get()):
                     stats.provider_retries += 1
                 try:
-                    response = client.post(
-                        "https://api.openai.com/v1/responses", json=body,
-                        headers={"Authorization": "Bearer " + self.settings.api_key.get_secret_value()},
-                    )
+                    response = client.post(url, json=body, headers=headers)
                 except httpx.TimeoutException as error:
                     if attempt == 0:
                         self.sleep(0.25)
@@ -158,19 +219,6 @@ class OpenAIProvider:
                     raise LLMError(502, "The model provider rejected the request. Check model compatibility and server configuration.")
                 break
         try:
-            payload = response.json()
-            if payload.get("status") != "completed":
-                raise ValueError("Incomplete model response")
-            texts = []
-            for item in payload.get("output", []):
-                if item.get("type") != "message":
-                    continue
-                for content in item.get("content", []):
-                    if content.get("type") == "refusal":
-                        raise ModelRefused()
-                    if content.get("type") == "output_text":
-                        texts.append(content["text"])
-            return response_type.model_validate_json("".join(texts))
-        except (ValueError, KeyError, TypeError, AttributeError) as error:
-            exception = InvalidDraft if response_type is ModelAnswer else LLMError
-            raise exception(502, "The model returned an incomplete or invalid structured reply.") from error
+            return response.json()
+        except ValueError as error:
+            raise LLMError(502, "The model returned an incomplete or invalid structured reply.") from error

@@ -134,9 +134,7 @@ class Preparation:
 def status(profile_id, request, session, tasks=None):
     require_profile(session, profile_id)
     provider = request.app.state.chat.provider
-    configured = not isinstance(provider, OpenAIProvider) or bool(
-        provider.settings.api_key.get_secret_value().strip() and provider.model.strip()
-    )
+    configured = not isinstance(provider, OpenAIProvider) or provider.is_configured()
     persona = session.get(ProfilePersona, profile_id)
     state, completed, total = request.app.state.preparation.status(session, profile_id, tasks)
     return PreparationStatus(

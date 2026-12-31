@@ -44,14 +44,12 @@ test("API failures carry a validated request reference for reporting", async () 
   const reference = "a".repeat(32);
   vi.stubGlobal(
     "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ detail: "Try again" }), {
-          status: 503,
-          headers: { "X-Request-ID": reference },
-        }),
-      ),
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Try again" }), {
+        status: 503,
+        headers: { "X-Request-ID": reference },
+      }),
+    ),
   );
   const { errorText } = await import("./api");
   try {
@@ -67,14 +65,12 @@ test("API failures carry a validated request reference for reporting", async () 
 test("untrusted or malformed reference headers are not displayed", async () => {
   vi.stubGlobal(
     "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response("{}", {
-          status: 500,
-          headers: { "X-Request-ID": "untrusted-value" },
-        }),
-      ),
+    vi.fn().mockResolvedValue(
+      new Response("{}", {
+        status: 500,
+        headers: { "X-Request-ID": "untrusted-value" },
+      }),
+    ),
   );
   await expect(api("/chat", {})).rejects.toMatchObject({
     requestId: undefined,

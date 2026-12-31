@@ -2,7 +2,7 @@
 
 ## Active roadmap
 
-Follow the [Echo development plan](DEVELOPMENT_PLAN.md) for Phases 8-15.
+See the [README](README.md) for how Echo works today.
 Echo is evolving from answering questions about an archive to simulating a
 selected participant's conversational behavior. The archive remains the source
 for historical claims. A fictional present, temporary mood and optional chat

@@ -84,7 +84,6 @@ export default function App() {
           <span className="brand-icon">◖</span> echo
           <span className="brand-dot">.</span>
         </a>
-        <p className="eyebrow">CONVERSATION WORKSPACE</p>
         <label className="rail-label" htmlFor="profile">
           Your profile
         </label>
@@ -120,22 +119,6 @@ export default function App() {
             </button>
           </div>
         </form>
-        <div className="rail-note">
-          <span className="status-dot" /> Local workspace
-          <p>
-            History gives context.
-            <br />
-            You decide what to remember.
-          </p>
-        </div>
-        <a
-          className="docs-link"
-          href="http://127.0.0.1:8001/docs"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Explore the API ↗
-        </a>
       </aside>
       <main>
         {error && (
@@ -163,14 +146,14 @@ export default function App() {
               Continue the conversation.
             </h1>
             <p>
-              Create a profile, then choose <strong>Set up a chat</strong>.
-              Import a WhatsApp export or a speaker-labelled text file and
-              choose whose replies Echo should simulate.
+              Create a profile, upload a chat and choose who you want to talk
+              to. Echo replies the way they write and remembers what you said to
+              each other.
             </p>
             <div className="steps">
               <span>01 · Create a profile</span>
-              <span>02 · Bring your history</span>
-              <span>03 · Review and chat</span>
+              <span>02 · Upload a chat</span>
+              <span>03 · Start talking</span>
             </div>
           </div>
         )}

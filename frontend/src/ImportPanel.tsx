@@ -124,9 +124,9 @@ export default function ImportPanel({
         </div>
       )}
       <p className="muted">
-        Choose a WhatsApp export or an undated transcript with standalone
-        participant labels. Echo keeps your import locally. Preparing history
-        may download a local model (about 79 MB) the first time.
+        Choose a WhatsApp export or a text file with a name above each message.
+        Your chat is stored on this computer. The first time, Echo downloads a
+        search model (about 135 MB).
       </p>
       <form className="stack" onSubmit={importFile}>
         <label>

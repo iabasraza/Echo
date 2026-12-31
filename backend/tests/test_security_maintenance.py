@@ -12,13 +12,9 @@ from app.database import (
     ChatTurn,
     Conversation,
     Database,
-    DerivedArtifact,
-    LiveMemory,
     Message,
     Profile,
-    ProfileStyle,
     SemanticIndex,
-    TurnStyle,
 )
 from app.main import create_app
 from app.maintenance import backup_database, delete_profile_data
@@ -122,22 +118,11 @@ def test_delete_profile_removes_only_target_profile_records(tmp_path: Path):
 
         database = app.state.database
         with database.sessions.begin() as session:
-            msg_id = session.query(Message).filter_by(conversation_id=conv1).first().id
-            session.add(DerivedArtifact(
-                conversation_id=conv1, kind="summary", artifact_key="s1",
-                content="Summary", source_message_ids=[msg_id],
-                generated_content="Summary", generated_source_message_ids=[msg_id],
-                method="extractive", uncertain=False,
-            ))
             chat = ChatSession(profile_id=p1, title="Chat 1")
             session.add(chat)
             session.flush()
             turn = ChatTurn(session_id=chat.id, sequence_number=1, role="user", content="Hi")
             session.add(turn)
-            session.flush()
-            session.add(LiveMemory(session_id=chat.id, source_turn_id=turn.id, content="Fact"))
-            session.add(TurnStyle(turn_id=turn.id, revision=1, settings={"enabled": False}))
-            session.add(ProfileStyle(profile_id=p1, settings={"enabled": False}))
             session.add(SemanticIndex(
                 profile_id=p1, collection_name="echo-missing-collection",
                 fingerprint="fp", model="m", chunk_count=0,
@@ -155,9 +140,7 @@ def test_delete_profile_removes_only_target_profile_records(tmp_path: Path):
             assert session.get(Profile, p1) is None
             assert session.query(Conversation).filter_by(profile_id=p1).count() == 0
             assert session.query(Message).filter_by(conversation_id=conv1).count() == 0
-            assert session.query(DerivedArtifact).filter_by(conversation_id=conv1).count() == 0
             assert session.query(ChatSession).filter_by(profile_id=p1).count() == 0
-            assert session.query(ProfileStyle).filter_by(profile_id=p1).count() == 0
             assert session.get(SemanticIndex, p1) is None
 
 

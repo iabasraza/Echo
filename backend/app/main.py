@@ -5,17 +5,14 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api import router
-from app.artifact_api import router as artifact_router
 from app.chat import ChatService, router as chat_router
 from app.database import Database
 from app.llm import LLMProvider, LLMSettings, OpenAIProvider
 from app.observability import RequestLoggingMiddleware, configure_request_logging
-from app.persona_api import router as persona_router
 from app.preparation import Preparation, router as preparation_router
 from app.retrieval import EmbeddingProvider, RetrievalService
 from app.security import ApiTokenMiddleware, RequestLimits, load_api_token, require_https
 from app.sessions import router as session_router
-from app.style import router as style_router
 
 
 DEFAULT_DATABASE = Path(__file__).resolve().parents[1] / "data/profiles/echo.db"
@@ -47,16 +44,13 @@ def create_app(
         finally:
             database.engine.dispose()
 
-    application = FastAPI(title="Echo API", version="0.17.0", lifespan=lifespan,
+    application = FastAPI(title="Echo API", version="0.18.0", lifespan=lifespan,
                           dependencies=[Depends(RequestLimits())])
     application.add_middleware(ApiTokenMiddleware, api_token=resolved_token, require_https=https)
     application.add_middleware(RequestLoggingMiddleware)
     application.include_router(router)
-    application.include_router(artifact_router)
     application.include_router(chat_router)
     application.include_router(session_router)
-    application.include_router(style_router)
-    application.include_router(persona_router)
     application.include_router(preparation_router)
 
     @application.exception_handler(Exception)

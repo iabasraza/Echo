@@ -4,5 +4,7 @@ pydantic==2.14.1
 sqlalchemy==2.1.4
 filelock==4.2.0
 chromadb==1.5.9
+onnxruntime==1.32.0
+tokenizers==0.23.3
 httpx==0.28.1
 python-dotenv==1.2.4

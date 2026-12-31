@@ -2,54 +2,27 @@ export interface Profile {
   id: string;
   name: string;
 }
-export interface Mood {
-  enabled: boolean;
-  energy: number;
-  playfulness: number;
-  updated_at: string | null;
-}
 export interface Session {
-  mood?: Mood;
   id: string;
   title: string;
   revision: number;
-  turn_count: number;
-  topic: string | null;
 }
-export interface Citation {
-  message_id?: string;
-  memory_id?: string;
+export interface Source {
+  message_id: string | null;
+  speaker: string | null;
+  timestamp: string | null;
   quote: string;
 }
-export interface ReplyExampleSource {
-  conversation_id: string;
-  prompt_id: string;
-  reply_id: string;
-  prompt_timestamp: string | null;
-  reply_timestamp: string | null;
-}
-export type ExamplePreview = ReplyExampleSource & {
-  prompt: string;
-  reply: string;
-};
 export interface Turn {
   id: string;
   role: string;
   content: string;
-  conversational_length?: number;
-  reply_example_sources?: ReplyExampleSource[];
-  reply_examples?: ExamplePreview[];
-  citations: Citation[];
-  live_citations: Citation[];
-  follow_up_question: string | null;
-  status: string | null;
-  persona?: { revision: number } | null;
+  sources: Source[];
 }
-export interface Memory {
-  id: string;
-  content: string;
-  active: boolean;
-  session_id: string | null;
+export interface Reply {
+  answer: string;
+  sources: Source[];
+  session_revision: number;
 }
 export interface Message {
   id: string;
@@ -131,7 +104,7 @@ export async function api<T>(
   return data as T;
 }
 
-// Read every page so older sessions and memories never silently disappear.
+// Read every page so older messages and chats never silently disappear.
 export async function allPages<T>(
   path: string,
   signal?: AbortSignal,

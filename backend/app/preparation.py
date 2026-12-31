@@ -6,15 +6,14 @@ from threading import Lock
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
-from filelock import Timeout
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.api import SessionDependency, require_profile
-from app.database import Conversation, Profile, ProfilePersona, SemanticIndex
+from app.database import Conversation, Participants, Profile, SemanticIndex
 from app.llm import OpenAIProvider
 from app.observability import work
-from app.retrieval import IndexRequired, RetrievalService, source_fingerprint
+from app.retrieval import RetrievalService, source_fingerprint
 
 router = APIRouter(prefix="/profiles/{profile_id}", tags=["Chat setup"])
 logger = logging.getLogger(__name__)
@@ -32,12 +31,6 @@ class PreparationStatus(BaseModel):
 class Job:
     completed: int = 0
     total: int = 0
-    cancelled: bool = False
-    publishing: bool = False
-
-
-class Cancelled(IndexRequired):
-    """Abort before publishing and use the normal snapshot cleanup path."""
 
 
 class Preparation:
@@ -82,43 +75,23 @@ class Preparation:
             job = self.running[profile_id]
             return "running", job.completed, job.total
 
-    def cancel(self, profile_id):
-        with self.lock:
-            job = self.running.get(profile_id)
-            if job and not job.publishing:
-                job.cancelled = True
-
     def build(self, profile_id):
         job = self.running[profile_id]
         result = "skipped"
 
         def progress(completed, total):
             with self.lock:
-                if job.cancelled:
-                    raise Cancelled()
                 job.completed, job.total = completed, total
-                job.publishing = completed == total
 
         try:
             # A second worker may have finished or the profile may have been
             # deleted while waiting for the shared snapshot lock.
-            while True:
-                with self.lock:
-                    if job.cancelled:
-                        raise Cancelled()
-                try:
-                    acquired = self.retrieval.build_lock.acquire(timeout=0.2)
-                    break
-                except Timeout:
-                    continue
-            with acquired:
+            with self.retrieval.build_lock:
                 with self.retrieval.database.sessions() as session:
                     if not session.get(Profile, profile_id) or self.ready(session, profile_id):
                         return
                 self.retrieval.build(profile_id, progress=progress)
                 result = "published"
-        except Cancelled:
-            result = "cancelled"
         except Exception:
             result = "failed"
             logger.error("Chat preparation failed. Retry from the workspace.")
@@ -134,14 +107,12 @@ class Preparation:
 def status(profile_id, request, session, tasks=None):
     require_profile(session, profile_id)
     provider = request.app.state.chat.provider
-    configured = not isinstance(provider, OpenAIProvider) or bool(
-        provider.settings.api_key.get_secret_value().strip() and provider.model.strip()
-    )
-    persona = session.get(ProfilePersona, profile_id)
+    configured = not isinstance(provider, OpenAIProvider) or provider.is_configured()
+    people = session.get(Participants, profile_id)
     state, completed, total = request.app.state.preparation.status(session, profile_id, tasks)
     return PreparationStatus(
         state=state, completed=completed, total=total, model_configured=configured,
-        target_speaker=persona.target_speaker if persona and persona.enabled else None,
+        target_speaker=people.target_speaker if people else None,
     )
 
 
@@ -154,10 +125,3 @@ def inspect_preparation(profile_id: str, request: Request, session: SessionDepen
 def prepare(profile_id: str, request: Request, session: SessionDependency,
             tasks: BackgroundTasks) -> PreparationStatus:
     return status(profile_id, request, session, tasks)
-
-
-@router.delete("/preparation", status_code=202)
-def cancel_preparation(profile_id: str, request: Request, session: SessionDependency) -> PreparationStatus:
-    require_profile(session, profile_id)
-    request.app.state.preparation.cancel(profile_id)
-    return status(profile_id, request, session)

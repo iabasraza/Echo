@@ -1,5 +1,6 @@
 """Profile creation, transactional imports, and historical message browsing."""
 
+from collections import Counter
 from hashlib import sha256
 from typing import Annotated, Literal
 
@@ -9,11 +10,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import Conversation, Message, Profile
+from app.database import Conversation, Message, Participants, Profile
 from app.maintenance import delete_profile_data
 from app.parser.whatsapp import DateOrder, MessageRecord, ParseError, parse_whatsapp
 from app.parser.labelled import parse_labelled
-from app.retrieval import IndexRequired, RetrievalUnavailable
+from app.retrieval import usable
 
 
 router = APIRouter()
@@ -77,30 +78,16 @@ class MessagePage(BaseModel):
     offset: int
 
 
-class IndexOutput(BaseModel):
-    profile_id: str
-    chunks: int
-    model: str
+class SpeakerOutput(BaseModel):
+    name: str
+    message_count: int
 
 
-class SourceSpan(BaseModel):
-    message_id: str
-    start_char: int
-    end_char: int
-
-
-class SearchHit(BaseModel):
-    chunk_id: str
+class PeopleInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     conversation_id: str
-    text: str
-    score: float
-    spans: list[SourceSpan]
-    messages: list[MessageOutput]
-
-
-class SearchOutput(BaseModel):
-    items: list[SearchHit]
-    model: str
+    user_speaker: str
+    target_speaker: str
 
 
 def require_profile(session: Session, profile_id: str) -> Profile:
@@ -217,32 +204,26 @@ def export_conversation(profile_id: str, conversation_id: str, session: SessionD
     ).order_by(Message.sequence_number)).all()
 
 
-@router.post("/profiles/{profile_id}/memories/index", response_model=IndexOutput)
-def index_memories(profile_id: str, request: Request, session: SessionDependency):
-    """Build/rebuild a semantic snapshot from the profile's imported records."""
-    require_profile(session, profile_id)
-    try:
-        return request.app.state.retrieval.build(profile_id)
-    except IndexRequired as error:
-        raise HTTPException(409, str(error)) from error
-    except RetrievalUnavailable as error:
-        raise HTTPException(503, str(error)) from error
+@router.get("/profiles/{profile_id}/conversations/{conversation_id}/speakers", response_model=list[SpeakerOutput])
+def list_speakers(profile_id: str, conversation_id: str, session: SessionDependency):
+    require_conversation(session, profile_id, conversation_id)
+    return speakers(session, conversation_id)
 
 
-@router.get("/profiles/{profile_id}/memories/search", response_model=SearchOutput)
-def search_memories(
-    profile_id: str, request: Request, session: SessionDependency,
-    q: str = Query(min_length=1, max_length=220),
-    limit: int = Query(default=5, ge=1, le=20),
-    min_score: float = Query(default=0.2, ge=0, le=1),
-):
-    """Rank passages by meaning. Similarity scores are not factual confidence."""
-    require_profile(session, profile_id)
-    if not q.strip():
-        raise HTTPException(422, "Search query cannot be blank")
-    try:
-        return request.app.state.retrieval.search(profile_id, q.strip(), limit, min_score)
-    except IndexRequired as error:
-        raise HTTPException(409, str(error)) from error
-    except RetrievalUnavailable as error:
-        raise HTTPException(503, str(error)) from error
+def speakers(session: Session, conversation_id: str) -> list[dict]:
+    counts = Counter(message.speaker for message in session.scalars(select(Message).where(
+        Message.conversation_id == conversation_id, Message.speaker.is_not(None),
+    )) if usable(message))
+    return [{"name": name, "message_count": count} for name, count in counts.most_common()]
+
+
+@router.put("/profiles/{profile_id}/people", response_model=PeopleInput)
+def choose_people(profile_id: str, body: PeopleInput, session: SessionDependency):
+    """Choose who the user is and who they want to talk to."""
+    require_conversation(session, profile_id, body.conversation_id)
+    names = {item["name"] for item in speakers(session, body.conversation_id)}
+    if body.user_speaker == body.target_speaker or not {body.user_speaker, body.target_speaker} <= names:
+        raise HTTPException(422, "Choose two different people from this conversation.")
+    session.merge(Participants(profile_id=profile_id, **body.model_dump()))
+    session.commit()
+    return body

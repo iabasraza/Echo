@@ -1,4 +1,4 @@
-"""Provider boundary for structured replies; no credentials or transcripts in logs."""
+"""Provider boundary for chat replies; no credentials or transcripts in logs."""
 
 import time
 from pathlib import Path
@@ -6,56 +6,15 @@ from typing import Literal, Protocol
 
 import httpx
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 from app.observability import work
-
-
-class Citation(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    message_id: str = Field(min_length=1)
-    quote: str = Field(min_length=1, max_length=500)
-
-
-class TurnPlan(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    language: Literal["english", "urdu", "roman_urdu"]
-    kind: Literal["conversation", "present", "recall", "mixed"]
-    intent: Literal["chat", "continue", "switch", "listen", "close", "quiet", "banter", "celebrate", "check_in"]
-    recall_query: str | None
-
-
-class ModelAnswer(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    answer: str = Field(min_length=1, max_length=8000)
-    insufficient_evidence: bool
-    citations: list[Citation] = Field(max_length=10)
-    live_citations: list["LiveCitation"] = Field(max_length=10)
-    follow_up_question: str | None = Field(max_length=220)
-
-
-class LiveCitation(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    memory_id: str = Field(min_length=1)
-    quote: str = Field(min_length=1, max_length=220)
-
-
-ModelAnswer.model_rebuild()
-
-
-class SupportVerdict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    verdict: Literal["supported", "unsupported", "uncertain"]
 
 
 class LLMProvider(Protocol):
     model: str
 
-    def plan(self, instructions: str, context: str) -> TurnPlan: ...
-
-    def generate(self, instructions: str, context: str) -> ModelAnswer: ...
-
-    def verify(self, instructions: str, context: str) -> SupportVerdict: ...
+    def reply(self, instructions: str, messages: list[dict]) -> str: ...
 
 
 class LLMError(RuntimeError):
@@ -65,19 +24,12 @@ class LLMError(RuntimeError):
         self.retry_after = retry_after
 
 
-class InvalidDraft(LLMError):
-    """The draft did not match the required response schema."""
-
-
-class ModelRefused(RuntimeError):
-    pass
-
-
 class LLMSettings(BaseModel):
-    provider: Literal["openai"] = "openai"
+    provider: Literal["openai", "openai_compatible"] = "openai"
     api_key: SecretStr = SecretStr("")
+    base_url: str = ""
     model: str = ""
-    timeout_seconds: float = Field(default=20, ge=1, le=60)
+    timeout_seconds: float = Field(default=60, ge=1, le=180)
     max_output_tokens: int = Field(default=1600, ge=256, le=4096)
 
     @classmethod
@@ -91,7 +43,8 @@ class LLMSettings(BaseModel):
 
         return cls(
             provider=value("LLM_PROVIDER", "openai"), api_key=value("OPENAI_API_KEY", ""),
-            model=value("LLM_MODEL", ""), timeout_seconds=value("LLM_TIMEOUT_SECONDS", 20),
+            base_url=value("LLM_BASE_URL", ""), model=value("LLM_MODEL", ""),
+            timeout_seconds=value("LLM_TIMEOUT_SECONDS", 60),
             max_output_tokens=value("LLM_MAX_OUTPUT_TOKENS", 1600),
         )
 
@@ -103,36 +56,57 @@ class OpenAIProvider:
         self.transport = transport
         self.sleep = sleep
 
-    def plan(self, instructions: str, context: str) -> TurnPlan:
-        return self._request(instructions, context, TurnPlan, "echo_turn_plan")
+    def is_configured(self) -> bool:
+        if not self.model.strip():
+            return False
+        if self.settings.provider == "openai_compatible":
+            return bool(self.settings.base_url.strip())
+        return bool(self.settings.api_key.get_secret_value().strip())
 
-    def generate(self, instructions: str, context: str) -> ModelAnswer:
-        return self._request(instructions, context, ModelAnswer, "echo_grounded_reply")
+    def reply(self, instructions: str, messages: list[dict]) -> str:
+        """Continue a chat. Messages alternate between the user and the assistant."""
+        local = self.settings.provider == "openai_compatible"
+        if not self.is_configured():
+            name = "LLM_BASE_URL" if local else "OPENAI_API_KEY"
+            raise LLMError(503, f"Configure {name} and LLM_MODEL in backend/.env, then restart the server.")
+        try:
+            text = self._chat_completions(instructions, messages) if local else self._responses(instructions, messages)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+            raise LLMError(502, "The model returned an incomplete or invalid reply.") from error
+        if not text.strip():
+            raise LLMError(502, "The model returned an empty reply. Send your message again.")
+        return text.strip()
 
-    def verify(self, instructions: str, context: str) -> SupportVerdict:
-        return self._request(instructions, context, SupportVerdict, "echo_support_verdict")
+    def _headers(self) -> dict:
+        key = self.settings.api_key.get_secret_value().strip()
+        return {"Authorization": "Bearer " + key} if key else {}
 
-    def _request(self, instructions, context, response_type, schema_name):
-        if not self.settings.api_key.get_secret_value() or not self.model.strip():
-            raise LLMError(503, "Configure OPENAI_API_KEY and LLM_MODEL in backend/.env, then restart the server.")
-        body = {
-            "model": self.model, "instructions": instructions,
-            "input": [{"role": "user", "content": context}], "store": False,
+    def _responses(self, instructions, messages) -> str:
+        payload = self._post("https://api.openai.com/v1/responses", {
+            "model": self.model, "instructions": instructions, "input": messages, "store": False,
             "max_output_tokens": self.settings.max_output_tokens,
-            "text": {"format": {
-                "type": "json_schema", "name": schema_name, "strict": True,
-                "schema": response_type.model_json_schema(),
-            }},
-        }
+        }, self._headers())
+        if payload.get("status") != "completed":
+            raise ValueError("Incomplete model response")
+        # A refusal is still the model's reply, so show it.
+        return "".join(content.get("text") or content.get("refusal") or ""
+                       for item in payload["output"] if item.get("type") == "message"
+                       for content in item["content"])
+
+    def _chat_completions(self, instructions, messages) -> str:
+        payload = self._post(self.settings.base_url.strip().rstrip("/") + "/chat/completions", {
+            "model": self.model, "messages": [{"role": "system", "content": instructions}, *messages],
+            "temperature": 0.8, "max_tokens": self.settings.max_output_tokens,
+        }, self._headers())
+        return payload["choices"][0]["message"]["content"]
+
+    def _post(self, url, body, headers):
         with httpx.Client(timeout=self.settings.timeout_seconds, transport=self.transport, trust_env=False) as client:
             for attempt in range(2):
                 if attempt and (stats := work.get()):
                     stats.provider_retries += 1
                 try:
-                    response = client.post(
-                        "https://api.openai.com/v1/responses", json=body,
-                        headers={"Authorization": "Bearer " + self.settings.api_key.get_secret_value()},
-                    )
+                    response = client.post(url, json=body, headers=headers)
                 except httpx.TimeoutException as error:
                     if attempt == 0:
                         self.sleep(0.25)
@@ -158,19 +132,6 @@ class OpenAIProvider:
                     raise LLMError(502, "The model provider rejected the request. Check model compatibility and server configuration.")
                 break
         try:
-            payload = response.json()
-            if payload.get("status") != "completed":
-                raise ValueError("Incomplete model response")
-            texts = []
-            for item in payload.get("output", []):
-                if item.get("type") != "message":
-                    continue
-                for content in item.get("content", []):
-                    if content.get("type") == "refusal":
-                        raise ModelRefused()
-                    if content.get("type") == "output_text":
-                        texts.append(content["text"])
-            return response_type.model_validate_json("".join(texts))
-        except (ValueError, KeyError, TypeError, AttributeError) as error:
-            exception = InvalidDraft if response_type is ModelAnswer else LLMError
-            raise exception(502, "The model returned an incomplete or invalid structured reply.") from error
+            return response.json()
+        except ValueError as error:
+            raise LLMError(502, "The model returned an incomplete or invalid reply.") from error

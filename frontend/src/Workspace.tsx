@@ -282,7 +282,14 @@ export default function Workspace({
               ))
             ) : (
               <div className="chat-welcome">
-                <span className="echo-mark">◖</span>
+                <svg
+                  className="echo-mark"
+                  viewBox="-60 -60 312 392"
+                  aria-hidden="true"
+                >
+                  <circle cx="24" cy="136" r="24" />
+                  <path d="M54 82a72 72 0 0 1 0 111M84 46a126 126 0 0 1-3 183M117 6a190 190 0 0 1-5 258" />
+                </svg>
                 <h2>
                   {person ? (
                     <>

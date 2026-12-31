@@ -89,25 +89,11 @@ textarea::placeholder {
   flex-direction: column;
   min-height: 100dvh;
 }
-.brand {
-  font-size: 2.6rem;
-  font-weight: 650;
-  letter-spacing: -2px;
-  line-height: 1;
-  color: #faf7e9;
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.brand-icon {
-  font-size: 3rem;
-  font-weight: 400;
-  color: #c4d3a0;
-}
-.brand-dot {
-  color: #cadb9e;
-  margin-left: -7px;
+.brand img {
+  display: block;
+  width: 100%;
+  max-width: 150px;
+  height: auto;
 }
 .eyebrow {
   font-size: 0.65rem;
@@ -238,13 +224,15 @@ main {
 .echo-mark {
   width: 60px;
   height: 60px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   background: #edf0e3;
   border-radius: 20px;
-  font-size: 2.8rem;
-  color: #5d7856;
+  fill: #5d7856;
+}
+.echo-mark path {
+  fill: none;
+  stroke: #5d7856;
+  stroke-width: 19;
+  stroke-linecap: round;
 }
 .chat-welcome h2 {
   font:
@@ -483,12 +471,6 @@ main {
     grid-template-columns: 110px 1fr;
     gap: 12px 18px;
     align-items: center;
-  }
-  .rail .brand {
-    font-size: 2rem;
-  }
-  .brand-icon {
-    font-size: 2.3rem;
   }
   .rail-label {
     display: none;

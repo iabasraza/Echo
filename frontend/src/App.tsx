@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api, ApiError, errorText, setAccessToken } from "./api";
 import type { Profile } from "./api";
+import logo from "./logo.webp";
 import Workspace from "./Workspace";
 
 export default function App() {
@@ -81,8 +82,7 @@ export default function App() {
     <div className="app">
       <aside className="rail">
         <a className="brand" href="/" aria-label="Echo home">
-          <span className="brand-icon">◖</span> echo
-          <span className="brand-dot">.</span>
+          <img src={logo} alt="" width="640" height="206" />
         </a>
         <label className="rail-label" htmlFor="profile">
           Your profile

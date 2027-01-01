@@ -39,8 +39,11 @@ cp -n .env.example .env
 
 ```env
 OPENAI_API_KEY=your-key
-LLM_MODEL=your-model
 ```
+
+`LLM_MODEL` defaults to `gpt-4.1-mini` (you can change it in `backend/.env` or
+in **Settings** inside the app, or connect any OpenAI-compatible server such as
+Ollama, LM Studio, or OpenRouter).
 
 **3. Start both servers**, each in its own terminal:
 
@@ -55,18 +58,17 @@ npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173/>. Preparing your first chat downloads the search model
-(about 360 MB, once).
+Open <http://127.0.0.1:5173/>. Preparing your first chat downloads the local
+embedding model (about 360 MB, once).
 
 ## Privacy
 
 - Your chats, the search index and saved conversations stay in `backend/data/profiles/`, which Git ignores.
 - Each message sends your text, recent turns and related parts of the imported chat
-  to OpenAI.
+  to your configured model provider.
 - Keep the servers on `127.0.0.1`, or set `ECHO_API_TOKEN` first.
 
 ## More
 
 - [Backend guide](backend/README.md): code map, API, backups
 - [Frontend guide](frontend/README.md)
-- [Original project idea](echo_project_handoff.md)

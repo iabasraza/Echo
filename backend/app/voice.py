@@ -111,6 +111,11 @@ class Transcript:
         if self.exchanges:
             several = sum(len(item.reply) > 1 for item in self.exchanges) / len(self.exchanges)
             notes.append(f"- Sends several short texts in a row in {several:.0%} of replies.")
+            questions = sum(
+                any("?" in line.text or "؟" in line.text for line in item.reply)
+                for item in self.exchanges
+            ) / len(self.exchanges)
+            notes.append(f"- Asks a question or counter-question back in {questions:.0%} of replies.")
 
         urdu = sum(bool(URDU.search(text)) for text in texts) / len(texts)
         latin = [text for text in texts if LATIN.search(text)]
@@ -131,6 +136,53 @@ class Transcript:
         if phrases := favourite_phrases(texts):
             notes.append("- Phrases they repeat: " + ", ".join(f'"{phrase}"' for phrase in phrases))
         return "\n".join(notes)
+
+    @cached_property
+    def dominant_language(self) -> str:
+        """How this person usually texts when they start a conversation."""
+        texts = [line.text for line in self.lines if line.speaker == self.target]
+        if not texts:
+            return "English"
+        urdu_lines = sum(bool(URDU.search(t)) for t in texts)
+        if urdu_lines / len(texts) >= 0.4:
+            return "Urdu script"
+        words = [w for t in texts for w in words_in(t)]
+        eng = sum(w in ENGLISH for w in words)
+        rom = sum(w in ROMAN_URDU for w in words)
+        if rom > 0 and eng > 0 and min(eng, rom) / max(eng, rom) >= 0.35:
+            return "natural mixed Roman Urdu and English"
+        if rom > eng:
+            return "Roman Urdu (Urdu in English letters)"
+        return "English"
+
+    def openers(self, count: int = 8) -> list[str]:
+        """Real messages where this person initiated a conversation after a silence gap."""
+        starters: list[str] = []
+        index = 0
+        while index < len(self.lines):
+            line = self.lines[index]
+            is_fresh_start = index == 0 or new_topic(self.lines[index - 1], line)
+            if is_fresh_start and line.speaker == self.target:
+                burst = [line.text]
+                cursor = index + 1
+                while (cursor < len(self.lines) and len(burst) < 3
+                       and self.lines[cursor].speaker == self.target
+                       and not late(self.lines[cursor - 1], self.lines[cursor])):
+                    burst.append(self.lines[cursor].text)
+                    cursor += 1
+                snippet = "\n".join(t[:240] for t in burst if t.strip())
+                if snippet and snippet not in starters:
+                    starters.append(snippet)
+                index = cursor
+            else:
+                index += 1
+        if not starters:
+            # Fall back to short lively replies from this person so voice stays authentic.
+            for item in self.exchanges[:count]:
+                snippet = "\n".join(line.text[:240] for line in item.reply[:2])
+                if snippet and snippet not in starters:
+                    starters.append(snippet)
+        return starters[:count]
 
 
 def late(before: Line, after: Line, gap: timedelta = REPLY_GAP) -> bool:

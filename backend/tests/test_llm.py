@@ -112,3 +112,14 @@ def test_openai_compatible_provider_requires_base_url_and_model():
     with pytest.raises(LLMError) as raised:
         client.reply("instructions", MESSAGES)
     assert raised.value.status_code == 503
+
+
+def test_openai_key_alone_uses_default_model_and_is_ready(tmp_path, monkeypatch):
+    for name in ["OPENAI_API_KEY", "LLM_MODEL", "LLM_PROVIDER", "LLM_BASE_URL"]:
+        monkeypatch.delenv(name, raising=False)
+    path = tmp_path / ".env"
+    path.write_text("OPENAI_API_KEY=sk-test-only\n")
+    settings = LLMSettings.load(path)
+    assert settings.provider == "openai"
+    assert settings.model == "gpt-4.1-mini"
+    assert OpenAIProvider(settings).is_configured()

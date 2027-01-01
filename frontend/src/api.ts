@@ -24,6 +24,13 @@ export interface Reply {
   sources: Source[];
   session_revision: number;
 }
+export interface InitiateReply {
+  session_id: string;
+  session_title: string;
+  session_revision: number;
+  answer: string;
+  sources: Source[];
+}
 export interface Message {
   id: string;
   speaker: string | null;
@@ -37,6 +44,27 @@ export interface Conversation {
   id: string;
   title: string;
   message_count: number;
+  transcript_format?: "whatsapp" | "speaker-labelled";
+}
+export interface PeopleChoice {
+  conversation_id: string;
+  user_speaker: string;
+  target_speaker: string;
+}
+export interface AppSettings {
+  provider: "openai" | "openai_compatible";
+  base_url: string;
+  model: string;
+  api_key_set: boolean;
+  model_configured: boolean;
+  temperature: number;
+  max_output_tokens: number;
+  timeout_seconds: number;
+  memory_passages: number;
+  example_count: number;
+  echo_memory: boolean;
+  recent_turns: number;
+  proactive_messages: boolean;
 }
 export interface Page<T> {
   items: T[];

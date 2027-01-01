@@ -24,6 +24,9 @@ class LLMError(RuntimeError):
         self.retry_after = retry_after
 
 
+DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
+
+
 class LLMSettings(BaseModel):
     provider: Literal["openai", "openai_compatible"] = "openai"
     api_key: SecretStr = SecretStr("")
@@ -31,6 +34,7 @@ class LLMSettings(BaseModel):
     model: str = ""
     timeout_seconds: float = Field(default=60, ge=1, le=180)
     max_output_tokens: int = Field(default=1600, ge=256, le=4096)
+    temperature: float = Field(default=0.8, ge=0.0, le=1.5)
 
     @classmethod
     def load(cls, path: Path):
@@ -39,13 +43,16 @@ class LLMSettings(BaseModel):
         local = dotenv_values(path) if path.exists() else {}
 
         def value(name, default):
-            return os.environ.get(name, local.get(name) or default)
+            return os.environ.get(name) or local.get(name) or default
 
+        provider = value("LLM_PROVIDER", "openai")
+        default_model = DEFAULT_OPENAI_MODEL if provider == "openai" else ""
         return cls(
-            provider=value("LLM_PROVIDER", "openai"), api_key=value("OPENAI_API_KEY", ""),
-            base_url=value("LLM_BASE_URL", ""), model=value("LLM_MODEL", ""),
+            provider=provider, api_key=value("OPENAI_API_KEY", ""),
+            base_url=value("LLM_BASE_URL", ""), model=value("LLM_MODEL", default_model),
             timeout_seconds=value("LLM_TIMEOUT_SECONDS", 60),
             max_output_tokens=value("LLM_MAX_OUTPUT_TOKENS", 1600),
+            temperature=value("LLM_TEMPERATURE", 0.8),
         )
 
 
@@ -56,6 +63,10 @@ class OpenAIProvider:
         self.transport = transport
         self.sleep = sleep
 
+    def update(self, settings: LLMSettings) -> None:
+        self.settings = settings
+        self.model = settings.model
+
     def is_configured(self) -> bool:
         if not self.model.strip():
             return False
@@ -63,14 +74,18 @@ class OpenAIProvider:
             return bool(self.settings.base_url.strip())
         return bool(self.settings.api_key.get_secret_value().strip())
 
-    def reply(self, instructions: str, messages: list[dict]) -> str:
+    def reply(self, instructions: str, messages: list[dict], *,
+              max_tokens: int | None = None, temperature: float | None = None) -> str:
         """Continue a chat. Messages alternate between the user and the assistant."""
         local = self.settings.provider == "openai_compatible"
         if not self.is_configured():
             name = "LLM_BASE_URL" if local else "OPENAI_API_KEY"
             raise LLMError(503, f"Configure {name} and LLM_MODEL in backend/.env, then restart the server.")
+        tokens = max_tokens or self.settings.max_output_tokens
+        temp = self.settings.temperature if temperature is None else temperature
         try:
-            text = self._chat_completions(instructions, messages) if local else self._responses(instructions, messages)
+            text = (self._chat_completions(instructions, messages, tokens, temp) if local
+                    else self._responses(instructions, messages, tokens, temp))
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
             raise LLMError(502, "The model returned an incomplete or invalid reply.") from error
         if not text.strip():
@@ -81,11 +96,14 @@ class OpenAIProvider:
         key = self.settings.api_key.get_secret_value().strip()
         return {"Authorization": "Bearer " + key} if key else {}
 
-    def _responses(self, instructions, messages) -> str:
-        payload = self._post("https://api.openai.com/v1/responses", {
+    def _responses(self, instructions, messages, tokens: int, temperature: float) -> str:
+        body = {
             "model": self.model, "instructions": instructions, "input": messages, "store": False,
-            "max_output_tokens": self.settings.max_output_tokens,
-        }, self._headers())
+            "max_output_tokens": tokens,
+        }
+        if temperature != 0.8:
+            body["temperature"] = temperature
+        payload = self._post("https://api.openai.com/v1/responses", body, self._headers())
         if payload.get("status") != "completed":
             raise ValueError("Incomplete model response")
         # A refusal is still the model's reply, so show it.
@@ -93,10 +111,10 @@ class OpenAIProvider:
                        for item in payload["output"] if item.get("type") == "message"
                        for content in item["content"])
 
-    def _chat_completions(self, instructions, messages) -> str:
+    def _chat_completions(self, instructions, messages, tokens: int, temperature: float) -> str:
         payload = self._post(self.settings.base_url.strip().rstrip("/") + "/chat/completions", {
             "model": self.model, "messages": [{"role": "system", "content": instructions}, *messages],
-            "temperature": 0.8, "max_tokens": self.settings.max_output_tokens,
+            "temperature": temperature, "max_tokens": tokens,
         }, self._headers())
         return payload["choices"][0]["message"]["content"]
 

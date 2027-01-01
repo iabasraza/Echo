@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { DragEvent } from "react";
 import { api, errorText } from "./api";
 import type { Conversation } from "./api";
 
@@ -12,15 +12,10 @@ export default function ImportPanel({
   onSelect: (conversation: Conversation) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState("");
-  const [dateOrder, setDateOrder] = useState("day-first");
-  const [format, setFormat] = useState("whatsapp");
-  const [speakers, setSpeakers] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [error, setError] = useState("");
-  const [listError, setListError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -32,86 +27,57 @@ export default function ImportPanel({
       controller.signal,
     )
       .then((rows) => {
-        if (!controller.signal.aborted) {
-          setListError("");
-          setConversations(rows);
-        }
+        if (!controller.signal.aborted) setConversations(rows);
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setListError(errorText(e));
+        if (!controller.signal.aborted) setError(errorText(e));
       });
     return () => controller.abort();
   }, [base, attempt]);
 
-  async function importFile(event: FormEvent) {
-    event.preventDefault();
-    if (!file || busy) return;
+  // Echo works out the format and dates itself, so choosing the file is enough.
+  async function upload(file: File) {
     setBusy(true);
     onBusy(true);
     setError("");
     try {
-      // Avoid reading very large files into browser memory before server validation.
       if (file.size > 8_000_000)
-        throw new Error(
-          "Choose a text export under 8 MB (up to 2,000,000 characters).",
-        );
+        throw new Error("Choose a chat file under 8 MB.");
       const transcript = await file.text();
       if (transcript.length > 2_000_000)
-        throw new Error(
-          "The export exceeds 2,000,000 characters. Split it into smaller exports.",
-        );
+        throw new Error("This chat is too long. Split it into smaller files.");
       const imported = await api<Conversation>(`${base}/imports`, {
-        title: title.trim(),
-        ...(format === "whatsapp"
-          ? { date_order: dateOrder }
-          : {
-              transcript_format: "speaker-labelled",
-              speakers: speakers
-                .split(/\r?\n/)
-                .map((label) => label.trim())
-                .filter(Boolean),
-            }),
+        title: file.name.replace(/\.txt$/i, "").slice(0, 200) || "Chat",
         transcript,
       });
       onSelect(imported);
     } catch (e) {
       setError(errorText(e));
-      // A lost response can mean the import already committed.
       setAttempt((n) => n + 1);
     } finally {
       onBusy(false);
       setBusy(false);
     }
   }
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    if (busy) return;
+    const file = event.dataTransfer.files?.[0];
+    if (file) void upload(file);
+  }
+
   return (
-    <>
-      <h2>Choose a conversation</h2>
-      {listError && (
-        <div className="notice error">
-          {listError}{" "}
-          <button
-            className="secondary"
-            onClick={() => {
-              setListError("");
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Retry list
-          </button>
-        </div>
-      )}
-      {!!conversations.length && (
-        <div className="existing-imports">
-          <h3>Continue with a saved import</h3>
-          {conversations.map((row) => (
-            <button key={row.id} disabled={busy} onClick={() => onSelect(row)}>
-              <strong>{row.title}</strong>
-              <span>{row.message_count} messages ›</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {!!conversations.length && <h3>Or import a new transcript</h3>}
+    <div className="setup-section animate-rise">
+      <div className="setup-intro">
+        <h2>Upload a chat</h2>
+        <p className="muted">
+          Choose or drop a WhatsApp export (.txt) or a text file with lines like
+          “Sara: hello”. Everything stays private on this computer.
+        </p>
+      </div>
+
       {error && (
         <div
           className="notice error"
@@ -123,93 +89,65 @@ export default function ImportPanel({
           {error}
         </div>
       )}
-      <p className="muted">
-        Choose a WhatsApp export or a text file with a name above each message.
-        Your chat is stored on this computer. The first time, Echo downloads a
-        search model (about 135 MB).
-      </p>
-      <form className="stack" onSubmit={importFile}>
-        <label>
-          Transcript format
-          <select
-            value={format}
-            disabled={busy}
-            onChange={(e) => setFormat(e.target.value)}
-          >
-            <option value="whatsapp">WhatsApp export (dated)</option>
-            <option value="speaker-labelled">
-              Speaker-labelled text (undated)
-            </option>
-          </select>
-        </label>
-        <label>
-          Transcript title
-          <input
-            required
-            maxLength={200}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <label>
-          Transcript text file
-          <input
-            required
-            type="file"
-            accept=".txt,text/plain"
-            disabled={busy}
-            onChange={(e) => {
-              const selected = e.target.files?.[0] ?? null;
-              setFile(selected);
-              if (!title && selected)
-                setTitle(selected.name.replace(/\.txt$/i, "").slice(0, 200));
-            }}
-          />
-        </label>
-        {format === "whatsapp" ? (
-          <label>
-            Date order
-            <select
-              value={dateOrder}
-              onChange={(e) => setDateOrder(e.target.value)}
-              disabled={busy}
-            >
-              <option value="day-first">Day first · 14/10/2026</option>
-              <option value="month-first">Month first · 10/14/2026</option>
-            </select>
-          </label>
-        ) : (
-          <>
-            <label>
-              Participant labels (one per line, without colons)
-              <textarea
-                required
-                value={speakers}
-                disabled={busy}
-                onChange={(e) => setSpeakers(e.target.value)}
-              />
-            </label>
-            <p className="muted small">
-              A line containing “Sara:” starts Sara’s message. Enter every exact
-              participant label above. Only those standalone labels split
-              messages. Other lines remain message text. A matching label inside
-              a message is inherently ambiguous.
-            </p>
-          </>
-        )}
-        <button
-          className="primary"
-          disabled={
-            busy ||
-            !file ||
-            !title.trim() ||
-            (format !== "whatsapp" && !speakers.trim())
-          }
+
+      <label
+        className={dragging ? "upload-drop dragging" : "upload-drop"}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+      >
+        <input
+          type="file"
+          accept=".txt,text/plain"
+          aria-label="Chat file"
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void upload(file);
+          }}
+        />
+        <span
+          className={busy ? "upload-icon pulsing" : "upload-icon"}
+          aria-hidden="true"
         >
-          {busy ? "Working…" : "Import transcript"}
-        </button>
-      </form>
-    </>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path
+              d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        <strong>{busy ? "Reading your chat…" : "Choose chat file"}</strong>
+        <span className="upload-hint">
+          Drop a .txt transcript here or click to browse · automatic date &amp;
+          speaker detection
+        </span>
+      </label>
+
+      {!!conversations.length && (
+        <div className="saved-section">
+          <h3>Or use a chat you uploaded before</h3>
+          <div className="existing-imports">
+            {conversations.map((row) => (
+              <button
+                type="button"
+                key={row.id}
+                disabled={busy}
+                onClick={() => onSelect(row)}
+              >
+                <strong>{row.title}</strong>
+                <span>{row.message_count} messages ›</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

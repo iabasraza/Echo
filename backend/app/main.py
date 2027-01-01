@@ -13,6 +13,7 @@ from app.preparation import Preparation, router as preparation_router
 from app.retrieval import EmbeddingProvider, RetrievalService
 from app.security import ApiTokenMiddleware, RequestLimits, load_api_token, require_https
 from app.sessions import router as session_router
+from app.settings import ContextSettings, load_runtime_settings, router as settings_router
 
 
 DEFAULT_DATABASE = Path(__file__).resolve().parents[1] / "data/profiles/echo.db"
@@ -37,8 +38,13 @@ def create_app(
         application.state.database = database
         application.state.retrieval = RetrievalService(database, embedder)
         application.state.preparation = Preparation(application.state.retrieval)
-        provider = llm_provider or OpenAIProvider(LLMSettings.load(env_path))
-        application.state.chat = ChatService(application.state.retrieval, provider)
+        if llm_provider is None:
+            saved_llm, context = load_runtime_settings(database, LLMSettings.load(env_path))
+            provider: LLMProvider = OpenAIProvider(saved_llm)
+        else:
+            _, context = load_runtime_settings(database, LLMSettings())
+            provider = llm_provider
+        application.state.chat = ChatService(application.state.retrieval, provider, context)
         try:
             yield
         finally:
@@ -52,6 +58,7 @@ def create_app(
     application.include_router(chat_router)
     application.include_router(session_router)
     application.include_router(preparation_router)
+    application.include_router(settings_router)
 
     @application.exception_handler(Exception)
     async def unexpected_error(request: Request, _error: Exception):

@@ -33,8 +33,16 @@ There is no second fact check. **Related messages** in the app shows what the mo
 
 ## Transcript formats
 
-- **WhatsApp:** `14/10/2026, 09:01 - Ali: hello`, with the date order set to day first or month first.
-- **Speaker-labelled:** a `Sara:` line on its own starts Sara's message. List every name when importing.
+Upload only the file: Echo works out the format and the date order itself ([`app/parser/auto.py`](app/parser/auto.py)).
+
+- **WhatsApp:** `14/10/2026, 09:01 - Ali: hello`. Day-first or month-first dates are told apart from the dates themselves.
+- **Plain text:** lines like `Sara: hello`, or a `Sara:` line on its own above her message. Lines before the first name are left out.
+
+## Memory of Echo chats
+
+Every message you send in Echo, and every reply, is saved with its chat. Before each reply, Echo adds the most recent
+messages from all chats with that person, plus older ones that share words with your message, under `RECENT CHATS`
+in the prompt ([`app/memory.py`](app/memory.py)). Deleting a chat deletes its messages from this memory too.
 
 ## Access and limits
 

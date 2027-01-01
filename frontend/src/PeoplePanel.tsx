@@ -24,6 +24,7 @@ export default function PeoplePanel({
   const [user, setUser] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
   useEffect(() => {
     const controller = new AbortController();
     api<Speaker[]>(
@@ -38,6 +39,7 @@ export default function PeoplePanel({
       });
     return () => controller.abort();
   }, [base, conversation.id]);
+
   const others = speakers?.filter((row) => row.name !== target) ?? [];
   // With two people in the chat, choosing one settles both.
   const me = others.length === 1 ? others[0].name : user;
@@ -65,9 +67,17 @@ export default function PeoplePanel({
       onBusy(false);
     }
   }
+
   return (
-    <form className="stack" onSubmit={save}>
-      <h2>Who do you want to talk to?</h2>
+    <form className="setup-section" onSubmit={save}>
+      <div className="setup-intro">
+        <h2>Who do you want to talk to?</h2>
+        <p className="muted">
+          Echo replies the way they text and remembers your shared history in{" "}
+          <strong>{conversation.title}</strong>.
+        </p>
+      </div>
+
       {error && (
         <div className="notice error" role="alert">
           {error}
@@ -78,6 +88,7 @@ export default function PeoplePanel({
           This chat needs messages from at least two people.
         </div>
       )}
+
       <div className="people" role="radiogroup" aria-label="Talk to">
         {speakers?.map((row) => (
           <label key={row.name}>
@@ -91,13 +102,17 @@ export default function PeoplePanel({
                 setUser("");
               }}
             />
+            <span className="avatar-chip" aria-hidden="true">
+              {Array.from(row.name.trim())[0]?.toUpperCase() ?? "?"}
+            </span>
             <bdi>{row.name}</bdi>
-            <span>{row.message_count} messages</span>
+            <span className="count-pill">{row.message_count} messages</span>
           </label>
         ))}
       </div>
+
       {target && others.length > 1 && (
-        <label>
+        <label className="field-label">
           Which one is you?
           <select
             value={user}
@@ -111,7 +126,8 @@ export default function PeoplePanel({
           </select>
         </label>
       )}
-      <button className="primary" disabled={busy || !target || !me}>
+
+      <button className="primary full-btn" disabled={busy || !target || !me}>
         Start chatting
       </button>
     </form>

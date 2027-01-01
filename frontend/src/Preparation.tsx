@@ -7,6 +7,7 @@ type Status = {
   total: number;
   model_configured: boolean;
   target_speaker: string | null;
+  proactive_messages?: boolean;
 };
 
 export function usePreparation(base: string) {
@@ -116,8 +117,9 @@ export function ModelNotice({ preparation }: { preparation: Preparation }) {
     <details className="model-help">
       <summary>Replies need an AI model · How to connect</summary>
       <p>
-        In <code>backend/.env</code>, set <code>OPENAI_API_KEY</code> and{" "}
-        <code>LLM_MODEL</code>. Then restart the backend.
+        Open <strong>Settings</strong> to paste your OpenAI API key right away,
+        or set <code>OPENAI_API_KEY</code> in <code>backend/.env</code> and
+        restart the backend.
       </p>
       <button className="secondary" onClick={() => preparation.refresh()}>
         Recheck settings

@@ -25,6 +25,7 @@ class PreparationStatus(BaseModel):
     total: int = 0
     model_configured: bool
     target_speaker: str | None = None
+    proactive_messages: bool = True
 
 
 @dataclass
@@ -110,9 +111,11 @@ def status(profile_id, request, session, tasks=None):
     configured = not isinstance(provider, OpenAIProvider) or provider.is_configured()
     people = session.get(Participants, profile_id)
     state, completed, total = request.app.state.preparation.status(session, profile_id, tasks)
+    proactive = getattr(request.app.state.chat.context, "proactive_messages", True)
     return PreparationStatus(
         state=state, completed=completed, total=total, model_configured=configured,
         target_speaker=people.target_speaker if people else None,
+        proactive_messages=proactive,
     )
 
 

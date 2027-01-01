@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.database import Conversation, Message, Participants, Profile
 from app.maintenance import delete_profile_data
 from app.parser.whatsapp import DateOrder, MessageRecord, ParseError, parse_whatsapp
+from app.parser.auto import read_transcript
 from app.parser.labelled import parse_labelled
 from app.retrieval import usable
 
@@ -38,17 +39,24 @@ class ProfileOutput(ProfileInput):
 
 
 class ImportInput(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    """Only the transcript is needed. The format and date order are worked out from it."""
+    title: str = Field(default="Chat", min_length=1, max_length=200)
     transcript: str = Field(
         min_length=1, max_length=2_000_000,
         examples=["14/10/2026, 09:01 - Ali: Shall we study Python?\n14/10/2026, 09:02 - Sara: Yes, let's start with functions."],
     )
-    transcript_format: Literal["whatsapp", "speaker-labelled"] = "whatsapp"
+    transcript_format: Literal["whatsapp", "speaker-labelled"] | None = None
     date_order: DateOrder | None = None
     speakers: list[str] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def validate_format(self):
+        if self.transcript_format is None:
+            # Older clients name the format through its options.
+            if self.date_order and self.speakers:
+                raise ValueError("Give either date_order or participant labels, not both.")
+            self.transcript_format = "whatsapp" if self.date_order else "speaker-labelled" if self.speakers else None
+            return self
         if self.transcript_format == "whatsapp":
             if self.date_order is None or self.speakers:
                 raise ValueError("WhatsApp imports need date_order and no participant label list.")
@@ -118,6 +126,14 @@ def list_profiles(session: SessionDependency):
     return session.scalars(select(Profile).order_by(Profile.created_at, Profile.id)).all()
 
 
+@router.patch("/profiles/{profile_id}", response_model=ProfileOutput)
+def rename_profile(profile_id: str, body: ProfileInput, session: SessionDependency):
+    profile = require_profile(session, profile_id)
+    profile.name = body.name
+    session.commit()
+    return profile
+
+
 @router.delete("/profiles/{profile_id}", status_code=204)
 def delete_profile(profile_id: str, request: Request):
     """Permanently delete a profile, its records, and its semantic index."""
@@ -137,15 +153,22 @@ def import_transcript(profile_id: str, body: ImportInput, session: SessionDepend
     )
     if session.scalar(duplicate_query):
         raise HTTPException(409, "This transcript is already imported into this profile")
+    transcript_format, date_order = body.transcript_format, body.date_order
     try:
-        records = (parse_labelled(normalized, speakers=body.speakers) if body.transcript_format == "speaker-labelled"
-                   else parse_whatsapp(normalized, date_order=body.date_order))
+        if transcript_format is None:
+            records, transcript_format, date_order = read_transcript(normalized)
+        elif transcript_format == "speaker-labelled":
+            records = parse_labelled(normalized, speakers=body.speakers)
+        else:
+            records = parse_whatsapp(normalized, date_order=date_order)
     except ParseError as error:
         raise HTTPException(422, str(error)) from error
+    if not records:
+        raise HTTPException(422, "No messages found in this transcript.")
     dated = [record.timestamp for record in records if record.timestamp is not None]
     conversation = Conversation(
         profile_id=profile_id, title=body.title, source_hash=digest,
-        date_order=body.date_order, transcript_format=body.transcript_format, message_count=len(records),
+        date_order=date_order, transcript_format=transcript_format, message_count=len(records),
         started_at=min(dated) if dated else None,
         ended_at=max(dated) if dated else None,
     )
@@ -215,6 +238,19 @@ def speakers(session: Session, conversation_id: str) -> list[dict]:
         Message.conversation_id == conversation_id, Message.speaker.is_not(None),
     )) if usable(message))
     return [{"name": name, "message_count": count} for name, count in counts.most_common()]
+
+
+@router.get("/profiles/{profile_id}/people", response_model=PeopleInput | None)
+def inspect_people(profile_id: str, session: SessionDependency):
+    require_profile(session, profile_id)
+    people = session.get(Participants, profile_id)
+    if people is None:
+        return None
+    return PeopleInput(
+        conversation_id=people.conversation_id,
+        user_speaker=people.user_speaker,
+        target_speaker=people.target_speaker,
+    )
 
 
 @router.put("/profiles/{profile_id}/people", response_model=PeopleInput)

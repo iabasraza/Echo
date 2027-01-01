@@ -8,12 +8,16 @@ __pycache__/
 
 # Virtual Environment
 .venv/
+.venv-llm/
 .venv-windows-backup/
 venv/
 env/
 
 # Environment Variables
 .env
+.env.*
+!.env.example
+!backend/.env.example
 
 # Python Build
 build/
@@ -23,9 +27,10 @@ dist/
 # Logs
 *.log
 
-# IDE
+# IDE / Agent
 .vscode/
 .idea/
+.claude/
 
 # OS Files
 .DS_Store
@@ -56,9 +61,14 @@ frontend/.vite/
 *.tmp
 *.bak
 
-# PDF cache (optional)
+# Local data, backups, and AI models
 backend/data/cache/
 backend/data/profiles/
+backend/data/backups/
+backend/data/lora_datasets/
+backend/models/
+backend/scripts/start_local_llm.sh
+frontend/vite.local.config.ts
 
 # Python bytecode
 *.pyc

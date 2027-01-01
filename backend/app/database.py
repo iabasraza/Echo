@@ -132,3 +132,11 @@ class ChatTurn(Base):
     follow_up_question: Mapped[str | None]
     model: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AppSetting(Base):
+    """Persisted local UI tweaks for model parameters and memory context."""
+
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
